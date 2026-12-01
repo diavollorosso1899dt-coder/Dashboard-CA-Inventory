@@ -1828,7 +1828,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
       {/* MODAL DETAIL RINCIAN ITEM SURAT JALAN */}
       {detailModalGroup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="spring-pop panel-card w-full max-w-xl max-h-[85vh] flex flex-col p-6 space-y-4 border rounded-2xl bg-white dark:bg-[#1e1f20] shadow-2xl overflow-hidden">
+          <div className="spring-pop panel-card w-full max-w-2xl max-h-[85vh] flex flex-col p-6 space-y-4 border rounded-2xl bg-white dark:bg-[#1e1f20] shadow-2xl overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 shrink-0">
               <div className="flex items-center gap-2.5">
@@ -1876,6 +1876,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                       <th className="py-2.5 px-2 sm:px-3">Nama Item / Barang</th>
                       <th className="py-2.5 px-2 sm:px-3 text-center w-14 sm:w-24">Jumlah</th>
                       <th className="py-2.5 px-2 sm:px-3 text-center w-20 sm:w-28">Jumlah Diterima</th>
+                      <th className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">Tgl Diterima Outlet</th>
                       <th className="py-2.5 px-3 hidden sm:table-cell">Keterangan</th>
                     </tr>
                   </thead>
@@ -1888,6 +1889,18 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                         const hasReceived = receivedQty !== undefined && receivedQty !== null;
                         const qtyMismatch = hasReceived && Number(receivedQty) !== Number(qty);
                         const unit = it.unit || it.satuan || 'UNIT';
+                        const groupDocs =
+                          detailModalGroup.docs && detailModalGroup.docs.length > 0
+                            ? detailModalGroup.docs
+                            : [detailModalGroup.primarySj];
+                        const sourceDoc =
+                          groupDocs.find((doc) => (doc.items || []).includes(it)) ||
+                          detailModalGroup.primarySj;
+                        const receivedAt =
+                          it.received_at || it.received_date || sourceDoc.received_at || sourceDoc.waktu_diterima;
+                        const sourceStatus = normalizeSjStatus(sourceDoc.status);
+                        const sjReferenceDate =
+                          sourceDoc.delivery_date || sourceDoc.tanggal_kirim || sourceDoc.created_at;
                         return (
                           <tr key={it.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                             <td className="py-2.5 px-2 sm:px-3 text-center font-medium text-slate-500">{idx + 1}</td>
@@ -1902,6 +1915,28 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                             }`}>
                               {hasReceived ? `${receivedQty} ${unit}` : '-'}
                             </td>
+                            <td className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">
+                              {receivedAt ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px] border border-emerald-200 dark:border-emerald-800">
+                                  <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  <span>{formatDateOnly(receivedAt)}</span>
+                                </span>
+                              ) : sourceStatus === 'SHIPPED' || sourceStatus === 'DELIVERED' ? (
+                                <span
+                                  className="inline-flex flex-col"
+                                  title="Tanggal diterima outlet belum tercatat; memakai tanggal SJ sebagai acuan"
+                                >
+                                  <span className="text-amber-600 dark:text-amber-400 italic font-semibold text-[11px]">
+                                    Belum tercatat
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                    Acuan SJ: {formatDateOnly(sjReferenceDate)}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 italic">Menunggu Tiba</span>
+                              )}
+                            </td>
                             <td className="py-2.5 px-3 text-slate-500 text-[11px] italic hidden sm:table-cell">
                               {it.notes || it.specification || '-'}
                             </td>
@@ -1910,7 +1945,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                       })
                     ) : (
                       <tr>
-                        <td colSpan={5} className="py-4 text-center text-slate-400 italic">
+                        <td colSpan={6} className="py-4 text-center text-slate-400 italic">
                           Tidak ada rincian item dalam dokumen ini.
                         </td>
                       </tr>
@@ -1921,6 +1956,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                       <tr className="bg-slate-100 dark:bg-slate-800/80 font-bold border-t border-slate-200 dark:border-slate-700">
                         <td colSpan={2} className="py-2 px-3 text-right">Total Fisik:</td>
                         <td className="py-2 px-3 text-center font-mono text-indigo-600 dark:text-indigo-400">{detailModalGroup.totalUnits} UNIT</td>
+                        <td></td>
                         <td></td>
                         <td className="hidden sm:table-cell"></td>
                       </tr>
