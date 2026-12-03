@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  buildBranchItemKey,
+  buildBranchRoItemKey,
+  buildTransferredKeyIndex,
+  extractRoRefFromNotes,
+  isReadyAssetTransferred,
+} from './transfer-queue-filter.ts';
+
+const BRANCH = 'Bebek Boedjang Sumatra';
+
+function makeAsset(overrides = {}) {
+  return {
+    id: 'ro-ba701511-c50d-494b-a0f7-c91f1383c830-roi-108651-8-7',
+    external_id: 'RO-108651',
+    branch_name: BRANCH,
+    item_name: 'selang gas',
+    ...overrides,
+  };
+}
+
+test('extractRoRefFromNotes menormalkan berbagai penulisan RO', () => {
+  assert.equal(extractRoRefFromNotes('No. RO: RO-108651 • Pemohon: Logistik'), '108651');
+  assert.equal(extractRoRefFromNotes('RO 108.651'), '108651');
+  assert.equal(extractRoRefFromNotes('tanpa referensi'), '');
+  assert.equal(extractRoRefFromNotes(null), '');
+});
+
+test('item nama sama dari RO berbeda tidak tersembunyi', () => {
+  const index = buildTransferredKeyIndex([
+    {
+      to_location: BRANCH,
+      status: 'RECEIVED',
+      items: [
+        {
+          asset_id: 'ro-bc5f567a-d533-46d2-982c-1b8b98bb10dc-roi-104259-7-4',
+          item_name: 'selang gas',
+          notes: 'No. RO: RO-104259 • Pemohon: Logistik Kalbar via Spreadsheet',
+        },
+      ],
+    },
+  ]);
+
+  assert.equal(isReadyAssetTransferred(makeAsset(), index), false);
+});
+
+test('asset ID yang sama tetap tersembunyi', () => {
+  const index = buildTransferredKeyIndex([
+    {
+      to_location: BRANCH,
+      status: 'RECEIVED',
+      items: [
+        {
+          asset_id: 'ro-ba701511-c50d-494b-a0f7-c91f1383c830-roi-108651-2-1',
+          item_name: 'cekak selang gas',
+          notes: 'No. RO: RO-108651 • Pemohon: Logistik Kalbar via Spreadsheet',
+        },
+      ],
+    },
+  ]);
+
+  assert.equal(
+    isReadyAssetTransferred(
+      makeAsset({
+        id: 'ro-ba701511-c50d-494b-a0f7-c91f1383c830-roi-108651-2-1',
+        item_name: 'cekak selang gas',
+      }),
+      index
+    ),
+    true
+  );
+});
+
+test('kunci cabang + RO + item yang sama tetap tersembunyi', () => {
+  const index = buildTransferredKeyIndex([
+    {
+      to_location: BRANCH,
+      status: 'IN_TRANSIT',
+      items: [
+        {
+          asset_id: null,
+          item_name: 'selang gas',
+          notes: 'No. RO: RO-108651',
+        },
+      ],
+    },
+  ]);
+
+  assert.equal(isReadyAssetTransferred(makeAsset(), index), true);
+});
+
+test('RO berbeda dengan nama item sama tidak tersembunyi meski kunci lama ada', () => {
+  const index = buildTransferredKeyIndex(
+    [],
+    [buildBranchItemKey(BRANCH, 'selang gas'), buildBranchRoItemKey(BRANCH, 'RO-104259', 'selang gas')]
+  );
+
+  assert.equal(isReadyAssetTransferred(makeAsset(), index), false);
+});
+
+test('transfer legacy tanpa asset ID dan tanpa RO memakai fallback nama item', () => {
+  const index = buildTransferredKeyIndex([
+    {
+      to_location: BRANCH,
+      status: 'RECEIVED',
+      items: [{ asset_id: null, item_name: 'selang gas', notes: null }],
+    },
+  ]);
+
+  assert.equal(
+    isReadyAssetTransferred(makeAsset({ id: null, external_id: null }), index),
+    true
+  );
+  // Aset yang punya referensi RO tidak boleh tersembunyi oleh fallback legacy.
+  assert.equal(isReadyAssetTransferred(makeAsset(), index), false);
+});
+
+test('transfer CANCELLED tidak menyembunyikan item', () => {
+  const index = buildTransferredKeyIndex([
+    {
+      to_location: BRANCH,
+      status: 'CANCELLED',
+      items: [
+        {
+          asset_id: 'ro-ba701511-c50d-494b-a0f7-c91f1383c830-roi-108651-8-7',
+          item_name: 'selang gas',
+          notes: 'No. RO: RO-108651',
+        },
+      ],
+    },
+  ]);
+
+  assert.equal(isReadyAssetTransferred(makeAsset(), index), false);
+});

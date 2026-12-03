@@ -42,6 +42,13 @@ import { normalizeRegion, matchesRegion, StandardRegion } from '@/lib/utils/regi
 import { useAuth } from '@/components/auth/AuthContext';
 import { applyConfirmedItemsToRequestOrders } from '@/lib/distribution/confirm-surat-jalan';
 import { resolveTransferRegion } from '@/lib/distribution/transfer-sj-sync';
+import {
+  buildBranchItemKey,
+  buildBranchRoItemKey,
+  buildTransferredKeyIndex,
+  extractRoRefFromNotes,
+  isReadyAssetTransferred,
+} from '@/lib/distribution/transfer-queue-filter';
 
 const TRANSFER_COLUMNS: ColumnItem[] = [
   { id: 'doc_number', label: 'No. Dokumen & Surat Jalan', defaultVisible: true, alwaysVisible: true },
@@ -520,34 +527,12 @@ export function TransferAssetView({
     });
   }, [monitoringAssets, regionFilter]);
 
-  // Set of transferred / dispatched item keys to filter out from Outlet Queue
-  const transferredKeysSet = useMemo(() => {
-    const set = new Set<string>();
-
-    (transfers || []).forEach((t) => {
-      if (t.status === 'CANCELLED') return;
-      const dest = (t.to_location || '').toLowerCase().trim();
-      (t.items || []).forEach((item) => {
-        if (item.asset_id) {
-          set.add(item.asset_id.toLowerCase().trim());
-        }
-        const itName = (item.item_name || '').toLowerCase().trim();
-        if (itName && dest) {
-          set.add(`${dest}:::${itName}`);
-        }
-        if (item.notes) {
-          const roMatch = item.notes.match(/RO[:\-\s]*([A-Za-z0-9\-]+)/i);
-          if (roMatch && roMatch[1] && dest) {
-            set.add(`${dest}:::${roMatch[1].toLowerCase().trim()}:::${itName}`);
-          }
-        }
-      });
-    });
-
-    dispatchedKeys.forEach((k) => set.add(k.toLowerCase().trim()));
-
-    return set;
-  }, [transfers, dispatchedKeys]);
+  // Indeks item yang sudah pernah didistribusikan. Kunci kuat memakai asset ID
+  // atau cabang + RO + item, sehingga item bernama sama dari RO berbeda tetap tampil.
+  const transferredKeyIndex = useMemo(
+    () => buildTransferredKeyIndex(transfers, dispatchedKeys),
+    [transfers, dispatchedKeys]
+  );
 
   // Automatic Queue of Assets (Gabungan Kelola RO Ready Stock & Monitoring Aset)
   const readyDistributionAssets = useMemo(() => {
@@ -561,21 +546,8 @@ export function TransferAssetView({
     }
 
     // Filter out items that are already transferred or dispatched
-    return rawList.filter((asset) => {
-      const assetId = (asset.id || '').toLowerCase().trim();
-      const extId = (asset.external_id || '').toLowerCase().trim();
-      const branch = (asset.branch_name || '').toLowerCase().trim();
-      const itemName = (asset.item_name || '').toLowerCase().trim();
-      const branchItemKey = `${branch}:::${itemName}`;
-      const branchExtItemKey = extId ? `${branch}:::${extId}:::${itemName}` : '';
-
-      if (assetId && transferredKeysSet.has(assetId)) return false;
-      if (branchItemKey && transferredKeysSet.has(branchItemKey)) return false;
-      if (branchExtItemKey && transferredKeysSet.has(branchExtItemKey)) return false;
-
-      return true;
-    });
-  }, [roReadyAssets, baseMonitoringReadyAssets, queueSourceFilter, transferredKeysSet]);
+    return rawList.filter((asset) => !isReadyAssetTransferred(asset, transferredKeyIndex));
+  }, [roReadyAssets, baseMonitoringReadyAssets, queueSourceFilter, transferredKeyIndex]);
 
   // Group ready assets by outlet/branch name
   const groupedReadyAssets = useMemo(() => {
@@ -766,9 +738,18 @@ export function TransferAssetView({
         // Record all dispatched items so they disappear from Outlet queue
         const newlyDispatched: string[] = [];
         itemsList.forEach((it) => {
+          const branchKey = (toLocation || '').toLowerCase().trim();
+          const itemKey = (it.item_name || '').toLowerCase().trim();
           if (it.asset_id) newlyDispatched.push(it.asset_id);
-          if (it.item_name && toLocation) {
-            newlyDispatched.push(`${toLocation.toLowerCase()}:::${it.item_name.toLowerCase()}`);
+
+          const roRef = extractRoRefFromNotes(it.notes);
+          if (branchKey && itemKey) {
+            if (roRef) {
+              newlyDispatched.push(buildBranchRoItemKey(branchKey, roRef, itemKey));
+            } else if (!it.asset_id) {
+              // Fallback lama hanya bila item tidak punya asset ID maupun referensi RO.
+              newlyDispatched.push(buildBranchItemKey(branchKey, itemKey));
+            }
           }
         });
 
@@ -809,7 +790,15 @@ export function TransferAssetView({
       const year = new Date().getFullYear();
       const rand = Math.floor(1000 + Math.random() * 9000);
       const itemNote = asset.item_notes || (asset.notes && !asset.notes.startsWith('No. RO:') ? asset.notes : '');
-      const assetKey = asset.id || asset.external_id || `${branchName}:::${asset.item_name}`;
+      const branchKey = (branchName || '').toLowerCase().trim();
+      const itemKey = (asset.item_name || '').toLowerCase().trim();
+      // Referensi RO dipakai agar item bernama sama dari RO lain tidak ikut tersembunyi.
+      const roRef =
+        extractRoRefFromNotes(asset.notes) ||
+        extractRoRefFromNotes(itemNote) ||
+        asset.external_id ||
+        '';
+      const assetKey = asset.id || asset.external_id || (branchKey && itemKey ? `${branchKey}:::${itemKey}` : '');
 
       const formattedItem: TransferItem = {
         id: `ti-dist-${Date.now()}-0`,
@@ -865,8 +854,9 @@ export function TransferAssetView({
           ...dispatchedKeys,
           assetKey,
           asset.id || '',
-          asset.external_id || '',
-          `${branchName.toLowerCase()}:::${asset.item_name.toLowerCase()}`
+          branchKey && roRef && itemKey ? buildBranchRoItemKey(branchKey, roRef, itemKey) : '',
+          // Fallback lama hanya untuk aset tanpa asset ID maupun referensi RO.
+          !asset.id && !roRef && branchKey && itemKey ? buildBranchItemKey(branchKey, itemKey) : '',
         ])).filter(Boolean);
 
         setDispatchedKeys(newKeys);
@@ -964,14 +954,19 @@ export function TransferAssetView({
       // Hapus dari dispatchedKeys agar item kembali muncul di kolom antrean outlet
       const targetBranch = (transfer.to_location || '').toLowerCase().trim();
       const targetItem = (itemToDelete.item_name || '').toLowerCase().trim();
-      const branchKey = `${targetBranch}:::${targetItem}`;
+      const branchKey = buildBranchItemKey(targetBranch, targetItem);
+      const roRef = extractRoRefFromNotes(itemToDelete.notes);
+      const branchRoKey = roRef ? buildBranchRoItemKey(targetBranch, roRef, targetItem) : '';
 
-      const updatedKeys = dispatchedKeys.filter(
-        (k) => 
-          k.toLowerCase() !== (itemToDelete.asset_id || '').toLowerCase() &&
-          k.toLowerCase() !== branchKey &&
-          k.toLowerCase() !== targetItem
-      );
+      const updatedKeys = dispatchedKeys.filter((k) => {
+        const key = k.toLowerCase();
+        return (
+          key !== (itemToDelete.asset_id || '').toLowerCase() &&
+          key !== branchKey &&
+          key !== targetItem &&
+          (!branchRoKey || key !== branchRoKey)
+        );
+      });
       setDispatchedKeys(updatedKeys);
       try {
         localStorage.setItem('ca_dispatched_asset_keys', JSON.stringify(updatedKeys));

@@ -1,0 +1,129 @@
+import { normalizeDuplicateRoId } from './ro-duplicate.ts';
+
+export interface TransferQueueItemLike {
+  asset_id?: string | null;
+  item_name?: string | null;
+  notes?: string | null;
+}
+
+export interface TransferQueueDocLike {
+  to_location?: string | null;
+  status?: string | null;
+  items?: TransferQueueItemLike[] | null;
+}
+
+export interface ReadyAssetLike {
+  id?: string | null;
+  external_id?: string | null;
+  branch_name?: string | null;
+  item_name?: string | null;
+}
+
+export interface TransferredKeyIndex {
+  /** Asset ID unik atau kombinasi cabang + RO + item. */
+  strongKeys: Set<string>;
+  /** Fallback lama: cabang + nama item, hanya untuk aset tanpa RO/external ID. */
+  legacyBranchItemKeys: Set<string>;
+}
+
+export function extractRoRefFromNotes(notes?: string | null): string {
+  const match = (notes || '').match(/RO[:\-\s]*([A-Za-z0-9.\-]*\d[A-Za-z0-9.\-]*)/i);
+  return match?.[1] ? normalizeDuplicateRoId(match[1]) : '';
+}
+
+export function buildBranchItemKey(branch?: string | null, itemName?: string | null): string {
+  const branchKey = (branch || '').toLowerCase().trim();
+  const itemKey = (itemName || '').toLowerCase().trim();
+  return branchKey && itemKey ? `${branchKey}:::${itemKey}` : '';
+}
+
+export function buildBranchRoItemKey(
+  branch?: string | null,
+  roRef?: string | null,
+  itemName?: string | null
+): string {
+  const branchKey = (branch || '').toLowerCase().trim();
+  const roKey = normalizeDuplicateRoId(roRef);
+  const itemKey = (itemName || '').toLowerCase().trim();
+  return branchKey && roKey && itemKey ? `${branchKey}:::${roKey}:::${itemKey}` : '';
+}
+
+/**
+ * Membangun indeks item yang sudah pernah didistribusikan.
+ *
+ * Kunci kuat memakai asset ID atau cabang + RO + item. Kunci lama cabang + item
+ * hanya dipakai untuk transfer yang tidak punya asset ID maupun referensi RO,
+ * supaya item dengan nama sama dari RO berbeda tidak ikut tersembunyi.
+ */
+export function buildTransferredKeyIndex(
+  transfers: TransferQueueDocLike[] = [],
+  dispatchedKeys: string[] = []
+): TransferredKeyIndex {
+  const strongKeys = new Set<string>();
+  const legacyBranchItemKeys = new Set<string>();
+
+  for (const transfer of transfers) {
+    if ((transfer.status || '').toUpperCase() === 'CANCELLED') continue;
+    const dest = (transfer.to_location || '').toLowerCase().trim();
+
+    for (const item of transfer.items || []) {
+      const assetId = (item.asset_id || '').toLowerCase().trim();
+      const itemName = (item.item_name || '').toLowerCase().trim();
+      const roRef = extractRoRefFromNotes(item.notes);
+
+      if (assetId) strongKeys.add(assetId);
+
+      if (dest && roRef && itemName) {
+        strongKeys.add(buildBranchRoItemKey(dest, roRef, itemName));
+      }
+
+      if (dest && itemName && !assetId && !roRef) {
+        legacyBranchItemKeys.add(buildBranchItemKey(dest, itemName));
+      }
+    }
+  }
+
+  for (const rawKey of dispatchedKeys) {
+    const key = (rawKey || '').toLowerCase().trim();
+    if (!key) continue;
+
+    const parts = key.split(':::');
+    if (parts.length >= 3) {
+      const normalized = buildBranchRoItemKey(parts[0], parts[1], parts.slice(2).join(':::'));
+      if (normalized) strongKeys.add(normalized);
+    } else if (parts.length === 2) {
+      const normalized = buildBranchItemKey(parts[0], parts[1]);
+      if (normalized) legacyBranchItemKeys.add(normalized);
+    } else {
+      strongKeys.add(key);
+    }
+  }
+
+  return { strongKeys, legacyBranchItemKeys };
+}
+
+/** True bila aset Ready Stock sudah pernah masuk dokumen distribusi. */
+export function isReadyAssetTransferred(
+  asset: ReadyAssetLike,
+  index: TransferredKeyIndex
+): boolean {
+  const assetId = (asset.id || '').toLowerCase().trim();
+  const extId = (asset.external_id || '').toLowerCase().trim();
+  const branch = (asset.branch_name || '').toLowerCase().trim();
+  const itemName = (asset.item_name || '').toLowerCase().trim();
+
+  if (assetId && index.strongKeys.has(assetId)) return true;
+
+  if (extId && branch && itemName) {
+    const roItemKey = buildBranchRoItemKey(branch, extId, itemName);
+    if (roItemKey && index.strongKeys.has(roItemKey)) return true;
+  }
+
+  // Fallback lama hanya untuk aset yang tidak punya referensi RO/external ID.
+  if (!extId && branch && itemName) {
+    const legacyKey = buildBranchItemKey(branch, itemName);
+    if (legacyKey && index.legacyBranchItemKeys.has(legacyKey)) return true;
+  }
+
+  return false;
+}
