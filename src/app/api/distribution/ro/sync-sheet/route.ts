@@ -90,7 +90,7 @@ export async function DELETE() {
     return NextResponse.json({
       success: true,
       ...res,
-      message: `Berhasil membersihkan ${res.cleanedCount} entri RO duplikat. Total RO unik sekarang: ${res.totalUnique}.`,
+      message: `Berhasil membersihkan ${res.cleanedCount} entri RO duplikat (RO ID, tanggal Order, tanggal Permintaan, Cabang Outlet, dan item sama). Total RO unik sekarang: ${res.totalUnique}.`,
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });

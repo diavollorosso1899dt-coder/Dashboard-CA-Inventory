@@ -54,6 +54,7 @@ import { Toast, ToastMessage } from '@/components/ui/Toast';
 import { formatDateSlash } from '@/lib/utils/date-formatter';
 import { sortOrdersNewestFirst } from '@/lib/utils/ro-sorter';
 import { RoDateField, getRoDateByField, matchesRoDateRange } from '@/lib/distribution/ro-date-filter';
+import { buildRoDuplicateKey } from '@/lib/distribution/ro-duplicate';
 import { SortableHeader, useTableSort } from '@/components/ui/SortableHeader';
 import { getAllSessionsSync, loadSession } from '@/lib/so-harian/storageService';
 import { SOItem } from '@/lib/so-harian/inventoryEngine';
@@ -753,7 +754,7 @@ export function RoManagerView({ initialOrders = [], outlets = [] }: RoManagerVie
         continue;
       }
 
-      const key = normalizeRoKey(ro.raw_ro_id || ro.ro_number);
+      const key = buildRoDuplicateKey(ro);
       let list = map.get(key);
       if (!list) {
         list = [];
@@ -833,7 +834,7 @@ export function RoManagerView({ initialOrders = [], outlets = [] }: RoManagerVie
       const roStage = getRoStage(o);
       if (selectedStage !== 'ALL' && roStage !== selectedStage) return false;
 
-      const key = normalizeRoKey(o.raw_ro_id || o.ro_number);
+      const key = buildRoDuplicateKey(o);
       const isDupe = (deduplicationMap.get(key)?.length || 0) > 1;
 
       if (smartFilter === 'CLEAN' && isDupe) return false;
@@ -946,16 +947,24 @@ export function RoManagerView({ initialOrders = [], outlets = [] }: RoManagerVie
 
   // Handler: Clean Duplicate ROs
   const handleCleanDuplicates = async () => {
-    if (!confirm('Bersihkan semua entri RO duplikat? Sistem akan menyisakan 1 dokumen RO unik per ID.')) return;
+    if (
+      !confirm(
+        'Bersihkan entri RO duplikat? Sistem menyisakan 1 dokumen untuk setiap kombinasi RO ID, tanggal Order, tanggal Permintaan, Cabang Outlet, dan item yang sama.'
+      )
+    )
+      return;
     try {
       setIsSyncing(true);
       const res = await fetch('/api/distribution/ro/sync-sheet', { method: 'DELETE' });
       const json = await res.json();
       if (json.success) {
         setSyncFeedback(json.message);
+        setSmartFilter('ALL');
         const getRes = await fetch('/api/distribution/ro?active=true');
         const getData = await getRes.json();
         if (getData.data) setOrders(getData.data);
+      } else {
+        setToast({ type: 'error', message: json.message || 'Gagal membersihkan duplikat RO' });
       }
     } catch (e: any) {
       setToast({ type: 'error', message: e?.message || 'Gagal sinkronisasi data' });
@@ -1729,6 +1738,61 @@ export function RoManagerView({ initialOrders = [], outlets = [] }: RoManagerVie
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-2">
+            {/* Filter duplikat: hanya kelima komponen yang sama yang dihitung duplikat */}
+            <div
+              className="inline-flex items-center rounded-full border border-[#e0e2ec] dark:border-[#444746] bg-[#f8fafd] dark:bg-[#282a2c] p-0.5"
+              title="Duplikat hanya bila RO ID, tanggal Order, tanggal Permintaan, Cabang Outlet, dan item sama"
+            >
+              <button
+                type="button"
+                onClick={() => setSmartFilter('ALL')}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                  smartFilter === 'ALL'
+                    ? 'bg-white dark:bg-[#1a1c1e] text-[#0b57d0] dark:text-[#a8c7fa] shadow-xs'
+                    : 'text-[#747775] dark:text-[#8e918f] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]'
+                }`}
+              >
+                Semua
+              </button>
+              <button
+                type="button"
+                onClick={() => setSmartFilter('CLEAN')}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                  smartFilter === 'CLEAN'
+                    ? 'bg-white dark:bg-[#1a1c1e] text-emerald-700 dark:text-emerald-300 shadow-xs'
+                    : 'text-[#747775] dark:text-[#8e918f] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]'
+                }`}
+                title="Sembunyikan RO yang terdeteksi duplikat"
+              >
+                Unik
+              </button>
+              <button
+                type="button"
+                onClick={() => setSmartFilter('DUPLICATES')}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                  smartFilter === 'DUPLICATES'
+                    ? 'bg-amber-100 text-amber-900 shadow-xs'
+                    : 'text-[#747775] dark:text-[#8e918f] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]'
+                }`}
+                title="RO ID, tanggal Order, tanggal Permintaan, Cabang Outlet, dan item sama"
+              >
+                Duplikat ({duplicateOrdersCount})
+              </button>
+            </div>
+
+            {duplicateOrdersCount > 0 && (
+              <button
+                type="button"
+                onClick={handleCleanDuplicates}
+                disabled={isSyncing || isAutoSyncing}
+                className="interactive-tap inline-flex items-center gap-1.5 rounded-full border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors disabled:opacity-50"
+                title="Hapus salinan RO yang kelima komponennya sama"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Bersihkan</span>
+              </button>
+            )}
+
             <span
               aria-live="polite"
               className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#747775] dark:text-[#8e918f]"
@@ -2032,7 +2096,7 @@ export function RoManagerView({ initialOrders = [], outlets = [] }: RoManagerVie
                   const stageLabel = STAGE_BADGE_LABEL[roStage] || STAGE_BADGE_LABEL.REQUEST_ORDER;
                   const stageClass = STAGE_BADGE_CLASS[roStage] || STAGE_BADGE_CLASS.REQUEST_ORDER;
 
-                  const key = normalizeRoKey(o.raw_ro_id || o.ro_number);
+                  const key = buildRoDuplicateKey(o);
                   const isDupe = (deduplicationMap.get(key)?.length || 0) > 1;
 
                   return (
@@ -2047,8 +2111,11 @@ export function RoManagerView({ initialOrders = [], outlets = [] }: RoManagerVie
                             </span>
                           )}
                           {isDupe && (
-                            <span className="inline-block mt-0.5 ml-1 text-[9px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-bold">
-                              Duplikat ID
+                            <span
+                              title="RO ID, tanggal Order, tanggal Permintaan, Cabang Outlet, dan item sama"
+                              className="inline-block mt-0.5 ml-1 text-[9px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-bold"
+                            >
+                              Duplikat
                             </span>
                           )}
                         </td>

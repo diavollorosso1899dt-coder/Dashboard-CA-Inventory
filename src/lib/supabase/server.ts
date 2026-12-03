@@ -30,6 +30,7 @@ import {
 } from '../procurement/pr-history';
 import { encodeBranchAndRegion, parseBranchAndRegion } from '../access/app-feature';
 import { matchesRoDateRange, RoDateField } from '../distribution/ro-date-filter';
+import { buildRoDuplicateKey } from '../distribution/ro-duplicate';
 import {
   applyConfirmedItemsToRequestOrders,
   normalizeConfirmedSjItems,
@@ -2314,7 +2315,10 @@ export function deduplicateOrderItems(orders: RequestOrder[]): RequestOrder[] {
   const sanitizedOrders: RequestOrder[] = [];
 
   for (const ro of orders) {
-    const roKey = `${ro.region || ''}::${(ro.ro_number || ro.id || '').trim().toLowerCase()}`;
+    // Dokumen hanya dibuang bila benar-benar duplikat: nomor RO yang sama
+    // (format penulisan sama) DAN kelima komponen duplikat sama. RO dengan ID
+    // sama tetapi tanggal/cabang/item berbeda tetap dipertahankan.
+    const roKey = `${ro.region || ''}::${(ro.ro_number || ro.id || '').trim().toLowerCase()}::${buildRoDuplicateKey(ro)}`;
     if (!roKey || seenRoNumbers.has(roKey)) continue;
     seenRoNumbers.add(roKey);
 
@@ -3223,7 +3227,8 @@ export async function cleanDuplicateRequestOrders(): Promise<{ cleanedCount: num
 
   for (const ro of cache.requestOrders) {
     const rawKey = normalizeRoId(ro.raw_ro_id || ro.ro_number);
-    const key = (rawKey || ro.id).toLowerCase();
+    // Hanya hapus salinan yang kelima komponen duplikatnya sama.
+    const key = buildRoDuplicateKey(ro);
     if (seenNumbers.has(key)) {
       cleanedCount++;
       if (ro.id) duplicateIdsToDelete.push(ro.id);
