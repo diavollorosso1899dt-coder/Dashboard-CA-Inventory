@@ -4,7 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { SuratJalan, SJItem } from '@/lib/supabase/types';
 import { parsePrintIds, selectPrintDocuments } from '@/lib/distribution/surat-jalan-print';
-import { getSuratJalanDisplayNumber } from '@/lib/distribution/surat-jalan-number';
+import { getSuratJalanDisplayNumber, getSuratJalanReferenceDisplayNumber } from '@/lib/distribution/surat-jalan-number';
 import {
   buildRoRequestDateIndex,
   collectRoReferences,
@@ -16,6 +16,7 @@ import { Printer, ArrowLeft, Building2, Truck, ShieldCheck, CheckCircle, Layers,
 
 interface MergedSJItem extends SJItem {
   source_ro?: string;
+  source_ro_display?: string;
   source_sj?: string;
 }
 
@@ -220,12 +221,14 @@ export default function PrintSuratJalanPage() {
       if (docSj) sjNumbersSet.add(docSj);
 
       const docRo = doc.ro_nomor || doc.ro_number;
-      if (docRo) roNumbersSet.add(docRo);
+      const displayRo = getSuratJalanReferenceDisplayNumber(doc);
+      if (displayRo) roNumbersSet.add(displayRo);
 
       (doc.items || []).forEach((it: any) => {
         mergedItems.push({
           ...it,
           source_ro: docRo,
+          source_ro_display: displayRo,
           source_sj: docSj,
         });
       });
@@ -290,7 +293,7 @@ export default function PrintSuratJalanPage() {
   const roNumberList =
     consolidatedData.roNumbers.length > 0
       ? consolidatedData.roNumbers
-      : [sj.ro_nomor || sj.ro_number || (sj as any).transfer_number || '-'];
+      : [getSuratJalanReferenceDisplayNumber(sj) || (sj as any).transfer_number || '-'];
 
   const driverNama = sj.driver_nama || sj.driver_name || (sj as any).expedition_courier || 'Petugas Ekspedisi Logistik';
   const kendaraanPlat = sj.kendaraan_plat || sj.vehicle_number || (sj as any).tracking_number || 'B 9188 CA';
@@ -307,7 +310,8 @@ export default function PrintSuratJalanPage() {
     const jumlah = item.qty ?? item.quantity ?? item.quantity_ordered ?? item.quantity_needed ?? 1;
     const satuan = item.satuan || item.unit || 'Unit';
     const spesifikasi = item.specification || item.classification || '';
-    const sourceRo = item.source_ro ? `[Ref: ${item.source_ro}] ` : '';
+    const reference = item.source_ro_display || item.source_ro || '';
+    const sourceRo = reference ? `[Ref: ${reference}] ` : '';
     const catatan = item.catatan || item.notes || (spesifikasi ? spesifikasi : 'Kondisi Baik & Tersegel');
     const tglPermintaan = resolveItemRequestDate(item, roDateIndex);
 
@@ -320,9 +324,9 @@ export default function PrintSuratJalanPage() {
       satuan,
       spesifikasi,
       sourceRo,
-      ref: item.source_ro || '',
+      ref: reference,
       catatan,
-      hasSourceRo: Boolean(item.source_ro),
+      hasSourceRo: Boolean(reference),
     };
   });
 

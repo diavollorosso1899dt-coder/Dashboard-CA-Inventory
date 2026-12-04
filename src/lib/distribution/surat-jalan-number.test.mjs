@@ -1,6 +1,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getSuratJalanDisplayNumber } from './surat-jalan-number.ts';
+import * as suratJalanNumbers from './surat-jalan-number.ts';
+
+test('referensi DIST memakai tanggal SJ tercatat tanpa mengubah referensi tersimpan', () => {
+  const doc = Object.freeze({
+    ro_nomor: 'DIST/2026/6809',
+    delivery_date: '2026-11-28',
+    created_at: '2026-12-04T01:00:00Z',
+  });
+
+  assert.equal(suratJalanNumbers.getSuratJalanReferenceDisplayNumber(doc), 'DIST/2026/2811/6809');
+  assert.equal(doc.ro_nomor, 'DIST/2026/6809');
+});
+
+test('referensi DIST mendukung alias dan tanggal pengiriman tanpa pergeseran zona waktu', () => {
+  assert.equal(suratJalanNumbers.getSuratJalanReferenceDisplayNumber({
+    ro_number: 'DIST/2026/0012', tanggal_kirim: '2026-01-09T00:00:00+07:00',
+  }), 'DIST/2026/0901/0012');
+  assert.equal(suratJalanNumbers.getSuratJalanReferenceDisplayNumber({
+    transfer_number: 'DIST/2026/6809', delivery_date: '2026-11-28',
+  }), 'DIST/2026/2811/6809');
+});
+
+test('nomor RO asli dan referensi DIST yang sudah bertanggal dipertahankan', () => {
+  for (const ro_nomor of ['RO-108365', 'RO/2026/6809', 'TRF/2026/6809', 'DIST/2026/2811/6809', 'DIST/2026/6809, RO-108365']) {
+    assert.equal(suratJalanNumbers.getSuratJalanReferenceDisplayNumber({
+      ro_nomor, delivery_date: '2026-11-28',
+    }), ro_nomor);
+  }
+  assert.equal(suratJalanNumbers.getSuratJalanReferenceDisplayNumber({ sj_number: 'SJ-DIST/2026/6809' }), '');
+});
+
+test('referensi DIST tanpa tanggal SJ valid tidak memakai tanggal dibuat sebagai pengganti', () => {
+  for (const delivery_date of [null, '', 'invalid', '2026-02-30', '2026-13-01']) {
+    assert.equal(suratJalanNumbers.getSuratJalanReferenceDisplayNumber({
+      ro_nomor: 'DIST/2026/6809', delivery_date, created_at: '2026-12-04',
+    }), 'DIST/2026/6809');
+  }
+});
+
+test('referensi tiap dokumen gabungan memakai tanggal SJ masing-masing', () => {
+  const docs = [
+    { ro_nomor: 'DIST/2026/1111', delivery_date: '2026-11-28' },
+    { ro_nomor: 'DIST/2026/2222', delivery_date: '2026-12-01' },
+  ];
+  assert.deepEqual(docs.map(suratJalanNumbers.getSuratJalanReferenceDisplayNumber), [
+    'DIST/2026/2811/1111', 'DIST/2026/0112/2222',
+  ]);
+});
 
 test('SJ 6809 memakai tanggal SJ tercatat 28 November, bukan tanggal hari ini', () => {
   const doc = Object.freeze({
