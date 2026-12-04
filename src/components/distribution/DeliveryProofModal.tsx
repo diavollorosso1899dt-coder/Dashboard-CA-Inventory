@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { SuratJalan } from '@/lib/supabase/types';
 import { compressImageToMax100KB } from '@/lib/imageCompressor';
+import { getSuratJalanDisplayNumber } from '@/lib/distribution/surat-jalan-number';
 
 interface DeliveryProofModalProps {
   isOpen: boolean;
@@ -258,7 +259,7 @@ export default function DeliveryProofModal({
                 Konfirmasi Seluruh Item Surat Jalan
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {suratJalan.nomor_sj || suratJalan.sj_number || 'SJ-PENGIRIMAN'} &bull; {suratJalan.tujuan_outlet_nama || suratJalan.branch_name || 'Outlet'}
+                {getSuratJalanDisplayNumber(suratJalan) || 'SJ-PENGIRIMAN'} &bull; {suratJalan.tujuan_outlet_nama || suratJalan.branch_name || 'Outlet'}
               </p>
             </div>
           </div>

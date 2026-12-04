@@ -49,6 +49,7 @@ import {
 import { resolveTransferRegion } from '@/lib/distribution/transfer-sj-sync';
 import { normalizeSjStatus } from '@/lib/distribution/sj-status';
 import { buildPrintUrl } from '@/lib/distribution/surat-jalan-print';
+import { getSuratJalanDisplayNumber } from '@/lib/distribution/surat-jalan-number';
 
 interface SuratJalanListViewProps {
   isHistoryOnly?: boolean;
@@ -499,6 +500,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
       if (search.trim()) {
         const query = search.toLowerCase();
         const noSj = (sj.nomor_sj || sj.sj_number || '').toLowerCase();
+        const displayNoSj = getSuratJalanDisplayNumber(sj).toLowerCase();
         const roNo = (sj.ro_nomor || sj.ro_number || '').toLowerCase();
         const dest = (sj.tujuan_outlet_nama || sj.branch_name || '').toLowerCase();
         const driver = (sj.driver_nama || sj.driver_name || '').toLowerCase();
@@ -512,6 +514,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
 
         const match =
           noSj.includes(query) ||
+          displayNoSj.includes(query) ||
           roNo.includes(query) ||
           dest.includes(query) ||
           driver.includes(query) ||
@@ -550,7 +553,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
     ];
 
     const rows = filteredList.map((sj) => {
-      const sjNo = sj.nomor_sj || sj.sj_number || sj.id;
+      const sjNo = getSuratJalanDisplayNumber(sj) || sj.id;
       const roNo = sj.ro_nomor || sj.ro_number || '-';
       const date = sj.delivery_date || sj.tanggal_kirim || sj.created_at || '';
       const dest = sj.tujuan_outlet_nama || sj.branch_name || '';
@@ -609,7 +612,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
           docs: [sj],
           items: sj.items || [],
           primarySj: sj,
-          sjNumbers: [sj.nomor_sj || sj.sj_number || sj.id],
+          sjNumbers: [getSuratJalanDisplayNumber(sj) || sj.id],
           roNumbers: (sj.ro_nomor || sj.ro_number ? [sj.ro_nomor || sj.ro_number] : []).filter(Boolean) as string[],
           totalUnits: units,
         };
@@ -621,7 +624,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
     filteredList.forEach((sj) => {
       const outName = (sj.tujuan_outlet_nama || sj.branch_name || 'Outlet Cabang').trim();
       const cleanKey = outName.toLowerCase();
-      const sjNo = sj.nomor_sj || sj.sj_number || sj.id;
+      const sjNo = getSuratJalanDisplayNumber(sj) || sj.id;
       const roNo = sj.ro_nomor || sj.ro_number;
       const sjUnits = (sj.items || []).reduce(
         (acc: number, it: any) => acc + Number(it.quantity ?? it.qty ?? 1),
@@ -1489,7 +1492,10 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                               {/* Tombol Lacak Riwayat & Stepper Tracking */}
                               <button
                                 onClick={() => {
-                                  setTrackingModalSj(collectGroupConfirmationTargets(group).consolidatedSj);
+                                  setTrackingModalSj({
+                                    ...collectGroupConfirmationTargets(group).consolidatedSj,
+                                    nomor_sj: group.sjNumbers.join(', '),
+                                  });
                                   setTrackingModalOutlet(group.outletName);
                                 }}
                                 className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-2.5 py-1 text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
@@ -1782,7 +1788,10 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                       <button
                         type="button"
                         onClick={() => {
-                          setTrackingModalSj(collectGroupConfirmationTargets(group).consolidatedSj);
+                          setTrackingModalSj({
+                            ...collectGroupConfirmationTargets(group).consolidatedSj,
+                            nomor_sj: group.sjNumbers.join(', '),
+                          });
                           setTrackingModalOutlet(group.outletName);
                         }}
                         className="p-2 text-indigo-600 hover:text-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 rounded-lg transition-colors cursor-pointer"
@@ -2043,7 +2052,12 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
         <DeliveryProofModal
           isOpen={Boolean(deliveryProofTargetGroup)}
           onClose={() => setDeliveryProofTargetGroup(null)}
-          suratJalan={collectGroupConfirmationTargets(deliveryProofTargetGroup).consolidatedSj}
+          suratJalan={{
+            ...collectGroupConfirmationTargets(deliveryProofTargetGroup).consolidatedSj,
+            nomor_sj: 'sjNumbers' in deliveryProofTargetGroup
+              ? deliveryProofTargetGroup.sjNumbers.join(', ')
+              : getSuratJalanDisplayNumber(deliveryProofTargetGroup),
+          }}
           defaultReceiverName={user?.full_name || ''}
           onConfirm={handleConfirmDeliveryWithProof}
         />

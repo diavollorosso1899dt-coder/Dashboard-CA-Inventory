@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { SuratJalan, SJItem } from '@/lib/supabase/types';
 import { parsePrintIds, selectPrintDocuments } from '@/lib/distribution/surat-jalan-print';
+import { getSuratJalanDisplayNumber } from '@/lib/distribution/surat-jalan-number';
 import {
   buildRoRequestDateIndex,
   collectRoReferences,
@@ -215,7 +216,7 @@ export default function PrintSuratJalanPage() {
     const roNumbersSet = new Set<string>();
 
     docsToMerge.forEach((doc) => {
-      const docSj = doc.nomor_sj || doc.sj_number;
+      const docSj = getSuratJalanDisplayNumber(doc);
       if (docSj) sjNumbersSet.add(docSj);
 
       const docRo = doc.ro_nomor || doc.ro_number;
@@ -282,7 +283,7 @@ export default function PrintSuratJalanPage() {
   const sjNumberList =
     consolidatedData.sjNumbers.length > 0
       ? consolidatedData.sjNumbers
-      : [sj.nomor_sj || sj.sj_number || (sj as any).surat_jalan_number || '-'];
+      : [getSuratJalanDisplayNumber(sj) || (sj as any).surat_jalan_number || '-'];
 
   const tujuanOutlet = sj.tujuan_outlet_nama || sj.branch_name || (sj as any).to_location || 'Outlet Tujuan';
 

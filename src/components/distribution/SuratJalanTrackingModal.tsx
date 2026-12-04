@@ -23,6 +23,7 @@ import {
 import { SuratJalan } from '@/lib/supabase/types';
 import { formatDateOnly } from '@/lib/utils/date-formatter';
 import { normalizeSjStatus } from '@/lib/distribution/sj-status';
+import { getSuratJalanDisplayNumber } from '@/lib/distribution/surat-jalan-number';
 
 interface SuratJalanTrackingModalProps {
   isOpen: boolean;
@@ -42,7 +43,7 @@ export default function SuratJalanTrackingModal({
   if (!isOpen || !suratJalan) return null;
 
   const targetOutlet = outletName || suratJalan.tujuan_outlet_nama || suratJalan.branch_name || 'Outlet Cabang';
-  const sjNo = suratJalan.nomor_sj || suratJalan.sj_number || suratJalan.id;
+  const sjNo = getSuratJalanDisplayNumber(suratJalan) || suratJalan.id;
   const roNo = suratJalan.ro_nomor || suratJalan.ro_number || '-';
   const normStatus = normalizeSjStatus(suratJalan.status);
   const isDelivered = normStatus === 'DELIVERED';
