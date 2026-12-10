@@ -1934,13 +1934,14 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                           it.ro_nomor ||
                           it.ro_number ||
                           it.source_ro ||
-                          sourceDoc.ro_nomor ||
-                          sourceDoc.ro_number ||
                           (roFromNotes
                             ? /^RO[-\s]/i.test(roFromNotes)
                               ? roFromNotes
                               : `RO-${roFromNotes}`
-                            : '-');
+                            : '') ||
+                          sourceDoc.ro_nomor ||
+                          sourceDoc.ro_number ||
+                          '-';
                         return (
                           <tr key={it.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                             <td className="py-2.5 px-2 sm:px-3 text-center font-medium text-slate-500">{idx + 1}</td>
