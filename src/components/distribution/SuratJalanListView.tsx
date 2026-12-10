@@ -1902,6 +1902,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                       <th className="py-2.5 px-2 sm:px-3 text-center w-14 sm:w-24">Jumlah</th>
                       <th className="py-2.5 px-2 sm:px-3 text-center w-20 sm:w-28">Jumlah Diterima</th>
                       <th className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">Tgl Diterima Outlet</th>
+                      <th className="py-2.5 px-2 sm:px-3 whitespace-nowrap">RO ID</th>
                       <th className="py-2.5 px-3 hidden sm:table-cell">Keterangan</th>
                     </tr>
                   </thead>
@@ -1926,6 +1927,20 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                         const sourceStatus = normalizeSjStatus(sourceDoc.status);
                         const sjReferenceDate =
                           sourceDoc.delivery_date || sourceDoc.tanggal_kirim || sourceDoc.created_at;
+                        const roFromNotes = String(it.notes || '').match(
+                          /RO[:\-\s]*([A-Za-z0-9.\-]*\d[A-Za-z0-9.\-]*)/i
+                        )?.[1];
+                        const roId =
+                          it.ro_nomor ||
+                          it.ro_number ||
+                          it.source_ro ||
+                          sourceDoc.ro_nomor ||
+                          sourceDoc.ro_number ||
+                          (roFromNotes
+                            ? /^RO[-\s]/i.test(roFromNotes)
+                              ? roFromNotes
+                              : `RO-${roFromNotes}`
+                            : '-');
                         return (
                           <tr key={it.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                             <td className="py-2.5 px-2 sm:px-3 text-center font-medium text-slate-500">{idx + 1}</td>
@@ -1962,6 +1977,9 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                                 <span className="text-slate-400 italic">Menunggu Tiba</span>
                               )}
                             </td>
+                            <td className="py-2.5 px-2 sm:px-3 whitespace-nowrap font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                              {roId}
+                            </td>
                             <td className="py-2.5 px-3 text-slate-500 text-[11px] italic hidden sm:table-cell">
                               {it.notes || it.specification || '-'}
                             </td>
@@ -1970,7 +1988,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                       })
                     ) : (
                       <tr>
-                        <td colSpan={6} className="py-4 text-center text-slate-400 italic">
+                        <td colSpan={7} className="py-4 text-center text-slate-400 italic">
                           Tidak ada rincian item dalam dokumen ini.
                         </td>
                       </tr>
@@ -1981,6 +1999,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                       <tr className="bg-slate-100 dark:bg-slate-800/80 font-bold border-t border-slate-200 dark:border-slate-700">
                         <td colSpan={2} className="py-2 px-3 text-right">Total Fisik:</td>
                         <td className="py-2 px-3 text-center font-mono text-indigo-600 dark:text-indigo-400">{detailModalGroup.totalUnits} UNIT</td>
+                        <td></td>
                         <td></td>
                         <td></td>
                         <td className="hidden sm:table-cell"></td>
