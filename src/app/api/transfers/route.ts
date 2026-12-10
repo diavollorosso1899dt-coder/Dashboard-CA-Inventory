@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAssetTransfers, createAssetTransfer, updateAssetTransfer, clearAllAssetTransfers, deleteAssetTransfer, getAdminClient } from '@/lib/supabase/server';
+import { getAssetTransfers, createAssetTransfer, updateAssetTransfer, clearAllAssetTransfers, deleteAssetTransfer, getAdminClient, stripTransferProofPayload } from '@/lib/supabase/server';
 import { recordAuditLog } from '@/lib/audit/audit-store';
 import { resolveActor } from '@/lib/auth/actor';
 
@@ -8,8 +8,10 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const data = await getAssetTransfers(true);
+    // Daftar transfer tidak dipakai untuk menampilkan foto/TTD; buang field
+    // bukti agar payload lebih kecil dan respons lebih cepat.
     return NextResponse.json(
-      { success: true, data },
+      { success: true, data: stripTransferProofPayload(data) },
       { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     );
   } catch (err: any) {
