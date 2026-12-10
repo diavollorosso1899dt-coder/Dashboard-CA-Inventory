@@ -1930,17 +1930,24 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                         const roFromNotes = String(it.notes || '').match(
                           /RO[:\-\s]*([A-Za-z0-9.\-]*\d[A-Za-z0-9.\-]*)/i
                         )?.[1];
+                        const noteRo = roFromNotes
+                          ? /^RO[-\s]/i.test(roFromNotes)
+                            ? roFromNotes
+                            : `RO-${roFromNotes}`
+                          : '';
+                        const roCandidates = [
+                          it.ro_nomor,
+                          it.ro_number,
+                          it.source_ro,
+                          noteRo,
+                          sourceDoc.ro_nomor,
+                          sourceDoc.ro_number,
+                        ].filter(Boolean) as string[];
+                        // Nomor RO asli diutamakan; referensi DIST/TRF hanya
+                        // dipakai bila dokumen memang tidak punya nomor RO.
                         const roId =
-                          it.ro_nomor ||
-                          it.ro_number ||
-                          it.source_ro ||
-                          (roFromNotes
-                            ? /^RO[-\s]/i.test(roFromNotes)
-                              ? roFromNotes
-                              : `RO-${roFromNotes}`
-                            : '') ||
-                          sourceDoc.ro_nomor ||
-                          sourceDoc.ro_number ||
+                          roCandidates.find((value) => /^RO[-\s]/i.test(value)) ||
+                          roCandidates[0] ||
                           '-';
                         return (
                           <tr key={it.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
