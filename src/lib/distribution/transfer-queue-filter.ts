@@ -9,6 +9,7 @@ export interface TransferQueueItemLike {
 export interface TransferQueueDocLike {
   to_location?: string | null;
   status?: string | null;
+  transfer_date?: string | null;
   items?: TransferQueueItemLike[] | null;
 }
 
@@ -18,6 +19,8 @@ export interface ReadyAssetLike {
   branch_name?: string | null;
   item_name?: string | null;
   notes?: string | null;
+  request_date?: string | null;
+  target_delivery_date?: string | null;
 }
 
 export interface TransferredKeyIndex {
@@ -25,6 +28,8 @@ export interface TransferredKeyIndex {
   strongKeys: Set<string>;
   /** Fallback lama: cabang + nama item, hanya untuk aset tanpa RO/external ID. */
   legacyBranchItemKeys: Set<string>;
+  /** Tanggal kirim transfer legacy per cabang + item (tanpa asset ID/ref RO). */
+  legacyTransferDates: Map<string, string[]>;
 }
 
 /**
@@ -105,10 +110,12 @@ export function buildTransferredKeyIndex(
 ): TransferredKeyIndex {
   const strongKeys = new Set<string>();
   const legacyBranchItemKeys = new Set<string>();
+  const legacyTransferDates = new Map<string, string[]>();
 
   for (const transfer of transfers) {
     if ((transfer.status || '').toUpperCase() === 'CANCELLED') continue;
     const dest = (transfer.to_location || '').toLowerCase().trim();
+    const transferDate = String(transfer.transfer_date || '').slice(0, 10);
 
     for (const item of transfer.items || []) {
       const assetId = (item.asset_id || '').toLowerCase().trim();
@@ -122,7 +129,14 @@ export function buildTransferredKeyIndex(
       }
 
       if (dest && itemName && !assetId && !roRef) {
-        legacyBranchItemKeys.add(buildBranchItemKey(dest, itemName));
+        const key = buildBranchItemKey(dest, itemName);
+        legacyBranchItemKeys.add(key);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(transferDate)) {
+          legacyTransferDates.set(key, [
+            ...(legacyTransferDates.get(key) || []),
+            transferDate,
+          ]);
+        }
       }
     }
   }
@@ -143,7 +157,7 @@ export function buildTransferredKeyIndex(
     }
   }
 
-  return { strongKeys, legacyBranchItemKeys };
+  return { strongKeys, legacyBranchItemKeys, legacyTransferDates };
 }
 
 /** True bila aset Ready Stock sudah pernah masuk dokumen distribusi. */
@@ -167,6 +181,22 @@ export function isReadyAssetTransferred(
   if (!extId && branch && itemName) {
     const legacyKey = buildBranchItemKey(branch, itemName);
     if (legacyKey && index.legacyBranchItemKeys.has(legacyKey)) return true;
+  }
+
+  // Transfer legacy tanpa asset ID/ref RO dapat menutup item RO bila tanggal
+  // kirimnya masuk rentang permintaan..target RO. Ini mencegah item yang sudah
+  // diterima menggantung tanpa menutup re-order baru di luar rentang.
+  const requestDate = String(asset.request_date || '').slice(0, 10);
+  const targetDate = String(asset.target_delivery_date || '').slice(0, 10);
+  if (extId && branch && itemName && /^\d{4}-\d{2}-\d{2}$/.test(requestDate)) {
+    const legacyKey = buildBranchItemKey(branch, itemName);
+    const dates = (legacyKey && index.legacyTransferDates?.get(legacyKey)) || [];
+    const hasDateInRange = dates.some(
+      (date) =>
+        date >= requestDate &&
+        (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate) || date <= targetDate)
+    );
+    if (hasDateInRange) return true;
   }
 
   return false;

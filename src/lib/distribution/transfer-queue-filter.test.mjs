@@ -188,6 +188,85 @@ test('branch lain tetap tampil di antrean distribusi', () => {
   assert.equal(isDistributionBranchHidden(''), false);
 });
 
+test('RO ditutup transfer legacy tanpa link bila tanggal kirim dalam rentang RO', () => {
+  const index = buildTransferredKeyIndex([
+    {
+      to_location: 'Bebek Boedjang Merdeka',
+      status: 'RECEIVED',
+      transfer_date: '2026-11-20',
+      items: [{ item_name: 'Sapu sawang', quantity: 1 }],
+    },
+  ]);
+
+  assert.equal(
+    isReadyAssetTransferred(
+      {
+        id: 'ro-123-roi-107124-4-1',
+        external_id: 'RO-107124',
+        branch_name: 'Bebek Boedjang Merdeka',
+        item_name: 'Sapu sawang',
+        request_date: '2026-11-20',
+        target_delivery_date: '2026-11-24',
+      },
+      index
+    ),
+    true
+  );
+});
+
+test('transfer legacy di luar rentang RO tidak menutup re-order baru', () => {
+  const index = buildTransferredKeyIndex([
+    {
+      to_location: 'Bebek Boedjang Merdeka',
+      status: 'RECEIVED',
+      transfer_date: '2026-11-20',
+      items: [{ item_name: 'Sapu sawang', quantity: 1 }],
+    },
+  ]);
+
+  const reorder = {
+    id: 'ro-456-roi-109999-1-1',
+    external_id: 'RO-109999',
+    branch_name: 'Bebek Boedjang Merdeka',
+    item_name: 'Sapu sawang',
+    request_date: '2026-12-10',
+    target_delivery_date: '2026-12-15',
+  };
+  assert.equal(isReadyAssetTransferred(reorder, index), false);
+
+  assert.equal(
+    isReadyAssetTransferred(
+      { ...reorder, request_date: '2026-11-21', target_delivery_date: '2026-11-24' },
+      index
+    ),
+    false,
+    'tanggal kirim sebelum request tidak dianggap cocok'
+  );
+});
+
+test('transfer legacy tanpa tanggal RO tetap tidak menutup item ber-external ID', () => {
+  const index = buildTransferredKeyIndex([
+    {
+      to_location: 'Bebek Boedjang Merdeka',
+      status: 'RECEIVED',
+      items: [{ item_name: 'Sapu sawang', quantity: 1 }],
+    },
+  ]);
+
+  assert.equal(
+    isReadyAssetTransferred(
+      {
+        id: 'ro-123-roi-107124-4-1',
+        external_id: 'RO-107124',
+        branch_name: 'Bebek Boedjang Merdeka',
+        item_name: 'Sapu sawang',
+      },
+      index
+    ),
+    false
+  );
+});
+
 test('branch GA disembunyikan untuk non-superuser', () => {
   for (const showHidden of [true, false]) {
     assert.equal(shouldHideHiddenBranch('GA', { isSuperUser: false, showHidden }), true);

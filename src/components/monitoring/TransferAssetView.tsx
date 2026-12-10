@@ -504,9 +504,12 @@ export function TransferAssetView({
             notes: item.notes || `No. RO: ${ro.ro_number} • Pemohon: ${ro.requester_name}`,
             item_notes: item.notes || '',
             order_datetime: roDate,
+            // Dipakai pencocokan transfer legacy tanpa asset ID/ref RO.
+            request_date: ro.request_date || null,
+            target_delivery_date: ro.target_delivery_date || null,
             created_at: ro.created_at || new Date().toISOString(),
             updated_at: ro.updated_at || new Date().toISOString(),
-          } as AssetRequest);
+          } as unknown as AssetRequest);
         }
       });
     });
