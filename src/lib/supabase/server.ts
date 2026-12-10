@@ -2082,7 +2082,12 @@ export async function updateAssetTransfer(id: string, payload: Partial<AssetTran
       else if (payload.notes !== undefined) sjUpdate.notes = payload.notes;
 
       if (Object.keys(sjUpdate).length > 0) {
-        await admin.from('surat_jalan').update(sjUpdate).eq('id', id);
+        // updated_at wajib ikut berubah agar signature cache "fresh" bisa
+        // mendeteksi perubahan status Surat Jalan dari konfirmasi transfer.
+        await admin
+          .from('surat_jalan')
+          .update({ ...sjUpdate, updated_at: new Date().toISOString() })
+          .eq('id', id);
       }
     } catch (err: any) {
       console.error('[Supabase updateAssetTransfer -> surat_jalan exception]:', err.message);
