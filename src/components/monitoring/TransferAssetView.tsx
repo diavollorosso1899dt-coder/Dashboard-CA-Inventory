@@ -42,12 +42,14 @@ import { normalizeRegion, matchesRegion, StandardRegion } from '@/lib/utils/regi
 import { useAuth } from '@/components/auth/AuthContext';
 import { applyConfirmedItemsToRequestOrders } from '@/lib/distribution/confirm-surat-jalan';
 import { resolveTransferRegion } from '@/lib/distribution/transfer-sj-sync';
+import { isRoDistributionFinalized } from '@/lib/distribution/ro-visibility';
 import {
   buildBranchItemKey,
   buildBranchRoItemKey,
   buildTransferredKeyIndex,
   extractRoRefFromNotes,
   isReadyAssetTransferred,
+  linkManualTransferItems,
 } from '@/lib/distribution/transfer-queue-filter';
 
 const TRANSFER_COLUMNS: ColumnItem[] = [
@@ -456,6 +458,10 @@ export function TransferAssetView({
     (requestOrders || []).forEach((ro) => {
       if (ro.status === 'REJECTED' || ro.current_stage === 'DIBATALKAN') return;
       if (!matchesRegion(ro.region, regionFilter)) return;
+      // RO yang sudah sampai outlet / selesai tidak boleh masuk antrean lagi.
+      // Sebelumnya item Ready Stock dari RO final tetap tampil saat dokumen
+      // transfer lama tidak menyimpan asset_id / referensi RO.
+      if (isRoDistributionFinalized(ro)) return;
 
       // Dokumen RO yang memiliki item Ready Stock atau sudah dialokasikan statusnya
       const hasReadyItem = (ro.items || []).some((it) => it.stock_source === 'GUDANG_SCGA');
@@ -704,6 +710,10 @@ export function TransferAssetView({
         fallbackRegion: regionFilter !== 'ALL' ? regionFilter : null,
       });
 
+      // Item yang diketik bebas di form tetap perlu identitas aset agar bisa
+      // dihilangkan dari antrean setelah surat jalan diterbitkan.
+      const linkedItems = linkManualTransferItems(itemsList, readyDistributionAssets, toLocation);
+
       const payload: Partial<AssetTransfer> = {
         transfer_number: `DIST/${year}/${rand}`,
         surat_jalan_number: `SJ-DIST/${year}/${rand}`,
@@ -718,7 +728,7 @@ export function TransferAssetView({
         receiver_pic: receiverPic,
         expedition_courier: expeditionCourier,
         tracking_number: trackingNumber || `RESI-${Date.now().toString().slice(-6)}`,
-        items: itemsList,
+        items: linkedItems,
         notes,
       };
 
@@ -737,7 +747,7 @@ export function TransferAssetView({
 
         // Record all dispatched items so they disappear from Outlet queue
         const newlyDispatched: string[] = [];
-        itemsList.forEach((it) => {
+        linkedItems.forEach((it) => {
           const branchKey = (toLocation || '').toLowerCase().trim();
           const itemKey = (it.item_name || '').toLowerCase().trim();
           if (it.asset_id) newlyDispatched.push(it.asset_id);
@@ -762,7 +772,7 @@ export function TransferAssetView({
         setItemsList([]);
         setNotes('');
         setTrackingNumber('');
-        setCopyFeedback(`Surat Jalan ${json.data.surat_jalan_number} berhasil diterbitkan (${itemsList.length} item).`);
+        setCopyFeedback(`Surat Jalan ${json.data.surat_jalan_number} berhasil diterbitkan (${linkedItems.length} item).`);
         setTimeout(() => setCopyFeedback(null), 3500);
       } else {
         alert(json.error || 'Gagal membuat dokumen surat jalan pendistribusian');
@@ -1067,6 +1077,47 @@ export function TransferAssetView({
           window.dispatchEvent(new Event('storage'));
         } catch (syncErr) {
           console.warn('Sync to RO failed:', syncErr);
+        }
+
+        // Item yang berasal dari Monitoring Aset (bukan item RO) juga harus
+        // ditandai sudah diterima. Tanpa ini, status "Ready Antar" tetap ada
+        // dan item muncul lagi di antrean distribusi.
+        try {
+          const monitoringAssetIds = Array.from(
+            new Set(
+              updatedItems
+                .map((it) => String(it.asset_id || '').trim())
+                .filter((id) => id && !/^ro[-_]/i.test(id))
+            )
+          );
+
+          await Promise.all(
+            monitoringAssetIds.map((id) =>
+              fetch(`/api/assets/${encodeURIComponent(id)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  item_delivery_status: 'Terima Outlet',
+                  is_system_transfer: false,
+                  received_date: receiveDate,
+                  pic_receiver: receivePic.trim(),
+                }),
+              })
+            )
+          );
+
+          if (monitoringAssetIds.length > 0) {
+            try {
+              const saved = localStorage.getItem('ca_system_transfer_ids');
+              const storedIds: string[] = saved ? JSON.parse(saved) : [];
+              const removeIds = new Set(monitoringAssetIds.map((id) => id.toLowerCase()));
+              const nextIds = storedIds.filter((id) => !removeIds.has(String(id).toLowerCase()));
+              localStorage.setItem('ca_system_transfer_ids', JSON.stringify(nextIds));
+            } catch {}
+            window.dispatchEvent(new Event('ca_pr_updated'));
+          }
+        } catch (assetSyncErr) {
+          console.warn('Sync status aset monitoring failed:', assetSyncErr);
         }
 
         setSelectedTransfer(null);

@@ -17,6 +17,7 @@ export interface ReadyAssetLike {
   external_id?: string | null;
   branch_name?: string | null;
   item_name?: string | null;
+  notes?: string | null;
 }
 
 export interface TransferredKeyIndex {
@@ -126,4 +127,50 @@ export function isReadyAssetTransferred(
   }
 
   return false;
+}
+
+/**
+ * Melengkapi item surat jalan manual dengan identitas aset dari antrean.
+ *
+ * Form distribusi masih mengizinkan item diketik bebas. Tanpa `asset_id`,
+ * item tidak bisa dicocokkan kembali saat antrean dihitung ulang. Bila nama
+ * item dan cabang tujuan hanya cocok ke satu aset Ready Stock, identitas itu
+ * diisi otomatis beserta referensi RO (bila ada).
+ *
+ * Bila ada lebih dari satu kandidat, item dibiarkan apa adanya supaya item
+ * bernama sama dari RO berbeda tidak tertukar.
+ */
+export function linkManualTransferItems<
+  T extends { asset_id?: string | null; item_name?: string | null; notes?: string | null },
+>(items: T[], readyAssets: ReadyAssetLike[], destination?: string | null): T[] {
+  const destLower = (destination || '').toLowerCase().trim();
+  if (!destLower) return items;
+
+  return items.map((item) => {
+    if (item.asset_id) return item;
+
+    const itemName = (item.item_name || '').toLowerCase().trim();
+    if (!itemName) return item;
+
+    const matches = readyAssets.filter(
+      (asset) =>
+        (asset.branch_name || '').toLowerCase().trim() === destLower &&
+        (asset.item_name || '').toLowerCase().trim() === itemName
+    );
+    if (matches.length !== 1) return item;
+
+    const asset = matches[0];
+    const assetId = (asset.id || asset.external_id || '').trim();
+    if (!assetId) return item;
+
+    const roRef =
+      extractRoRefFromNotes(asset.notes) ||
+      (/^RO[\s-]/i.test(asset.external_id || '') ? asset.external_id || '' : '');
+    let notes = item.notes || '';
+    if (roRef && !extractRoRefFromNotes(notes)) {
+      notes = [notes.trim(), `No. RO: ${roRef}`].filter(Boolean).join(' • ');
+    }
+
+    return { ...item, asset_id: assetId, notes: notes || item.notes || null };
+  });
 }

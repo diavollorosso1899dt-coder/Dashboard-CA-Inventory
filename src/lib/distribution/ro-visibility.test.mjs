@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isRoFinalizedForActiveList, isStaleUnprocessedSheetRo } from './ro-visibility.ts';
+import { isRoDistributionFinalized, isRoFinalizedForActiveList, isStaleUnprocessedSheetRo } from './ro-visibility.ts';
 
 test('RO on proses tetap tampil di Kelola RO', () => {
   assert.equal(
@@ -203,4 +203,50 @@ test('RO sheet fresh dan RO manual tidak terpengaruh filter stale', () => {
     }),
     false
   );
+});
+
+test('antrean distribusi mengecualikan RO yang sudah sampai outlet walau item masih On Proses', () => {
+  assert.equal(
+    isRoDistributionFinalized({
+      status: 'CHECKLIST_DONE',
+      current_stage: 'ASET_SAMPAI',
+      items: [
+        { stock_source: 'GUDANG_SCGA' },
+        { stock_source: 'ON_PROSES', quantity_fulfilled: 0 },
+      ],
+    }),
+    true
+  );
+  assert.equal(
+    isRoDistributionFinalized({
+      status: 'COMPLETED',
+      current_stage: 'SELESAI',
+      items: [{ stock_source: 'GUDANG_SCGA' }],
+    }),
+    true
+  );
+});
+
+test('antrean distribusi tetap memuat RO yang belum sampai outlet', () => {
+  for (const stage of ['REQUEST_ORDER', 'KELOLA_PR', 'READY_STOCK', 'SURAT_JALAN']) {
+    assert.equal(
+      isRoDistributionFinalized({
+        status: stage,
+        current_stage: stage,
+        items: [{ stock_source: 'GUDANG_SCGA' }],
+      }),
+      false,
+      `tahap ${stage} harus tetap tampil`
+    );
+  }
+});
+
+test('antrean distribusi mengecualikan RO batal dan semua tahap final', () => {
+  for (const stage of ['ASET_SAMPAI', 'CHECKLIST', 'CHECKLIST_DONE', 'UPDATE_SLA', 'SELESAI', 'COMPLETED', 'DIBATALKAN', 'REJECTED', 'CANCELLED']) {
+    assert.equal(
+      isRoDistributionFinalized({ status: stage, current_stage: stage }),
+      true,
+      `tahap ${stage} harus keluar dari antrean`
+    );
+  }
 });

@@ -37,6 +37,22 @@ const FINAL_STAGES = new Set([
 const CANCELLED_STAGES = new Set(['DIBATALKAN', 'REJECTED', 'CANCELLED']);
 const UNPROCESSED_STAGES = new Set(['INPUT_SYSTEM', 'REQUEST_ORDER']);
 
+/**
+ * Menentukan apakah RO sudah keluar dari tahap distribusi.
+ *
+ * Berbeda dengan `isRoFinalizedForActiveList`, fungsi ini tidak melihat sisa
+ * item ON_PROSES. Antrean Pemantauan Pendistribusian hanya boleh memuat item
+ * yang masih menunggu dikirim; begitu RO sudah ASET_SAMPAI / SELESAI, seluruh
+ * itemnya tidak boleh masuk antrean lagi walau ada baris yang belum ter-update.
+ */
+export function isRoDistributionFinalized(ro: RoVisibilityInput): boolean {
+  const stage = ro.current_stage || ro.status;
+  return Boolean(
+    (stage && FINAL_STAGES.has(String(stage))) ||
+      (ro.status && FINAL_STAGES.has(String(ro.status)))
+  );
+}
+
 export function isRoFinalizedForActiveList(ro: RoVisibilityInput): boolean {
   const items = Array.isArray(ro.items) ? ro.items : [];
   const stage = ro.current_stage || ro.status;

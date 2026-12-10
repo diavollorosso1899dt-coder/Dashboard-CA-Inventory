@@ -7,6 +7,7 @@ import {
   buildTransferredKeyIndex,
   extractRoRefFromNotes,
   isReadyAssetTransferred,
+  linkManualTransferItems,
 } from './transfer-queue-filter.ts';
 
 const BRANCH = 'Bebek Boedjang Sumatra';
@@ -133,4 +134,50 @@ test('transfer CANCELLED tidak menyembunyikan item', () => {
   ]);
 
   assert.equal(isReadyAssetTransferred(makeAsset(), index), false);
+});
+
+test('item manual dihubungkan ke satu aset antrean yang cocok', () => {
+  const linked = linkManualTransferItems(
+    [{ item_name: 'selang gas', notes: null }],
+    [makeAsset({ notes: 'No. RO: RO-108651 • Pemohon: Logistik' })],
+    BRANCH
+  );
+
+  assert.equal(linked[0].asset_id, makeAsset().id);
+  assert.equal(extractRoRefFromNotes(linked[0].notes), '108651');
+  assert.equal(isReadyAssetTransferred(makeAsset(), buildTransferredKeyIndex([], [linked[0].asset_id])), true);
+});
+
+test('item manual tidak dihubungkan bila kandidat lebih dari satu', () => {
+  const linked = linkManualTransferItems(
+    [{ item_name: 'selang gas', notes: null }],
+    [
+      makeAsset({ id: 'asset-a', external_id: 'RO-1' }),
+      makeAsset({ id: 'asset-b', external_id: 'RO-2' }),
+    ],
+    BRANCH
+  );
+
+  assert.equal(linked[0].asset_id, undefined);
+});
+
+test('item manual tidak dihubungkan bila cabang tujuan berbeda', () => {
+  const linked = linkManualTransferItems(
+    [{ item_name: 'selang gas', notes: null }],
+    [makeAsset()],
+    'Outlet Lain'
+  );
+
+  assert.equal(linked[0].asset_id, undefined);
+});
+
+test('item yang sudah punya asset_id tidak diubah', () => {
+  const linked = linkManualTransferItems(
+    [{ item_name: 'selang gas', asset_id: 'asset-asli', notes: 'catatan' }],
+    [makeAsset()],
+    BRANCH
+  );
+
+  assert.equal(linked[0].asset_id, 'asset-asli');
+  assert.equal(linked[0].notes, 'catatan');
 });
