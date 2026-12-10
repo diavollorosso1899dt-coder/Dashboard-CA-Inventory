@@ -27,6 +27,21 @@ export interface TransferredKeyIndex {
   legacyBranchItemKeys: Set<string>;
 }
 
+export interface MonitoringAssetReadyLike {
+  item_delivery_status?: string | null;
+  is_system_transfer?: boolean | null;
+}
+
+/**
+ * Aset Monitoring masuk antrean distribusi hanya bila statusnya Ready Antar
+ * atau ditandai sebagai transfer sistem. Sumber kebenaran adalah kolom DB,
+ * bukan daftar ID di localStorage per browser.
+ */
+export function isMonitoringAssetReadyForQueue(asset: MonitoringAssetReadyLike): boolean {
+  const status = (asset.item_delivery_status || '').trim().toLowerCase();
+  return status === 'ready antar' || Boolean(asset.is_system_transfer);
+}
+
 export function extractRoRefFromNotes(notes?: string | null): string {
   const match = (notes || '').match(/RO[:\-\s]*([A-Za-z0-9.\-]*\d[A-Za-z0-9.\-]*)/i);
   return match?.[1] ? normalizeDuplicateRoId(match[1]) : '';

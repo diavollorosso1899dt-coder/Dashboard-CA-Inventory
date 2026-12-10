@@ -6,6 +6,7 @@ import {
   buildBranchRoItemKey,
   buildTransferredKeyIndex,
   extractRoRefFromNotes,
+  isMonitoringAssetReadyForQueue,
   isReadyAssetTransferred,
   linkManualTransferItems,
 } from './transfer-queue-filter.ts';
@@ -169,6 +170,21 @@ test('item manual tidak dihubungkan bila cabang tujuan berbeda', () => {
   );
 
   assert.equal(linked[0].asset_id, undefined);
+});
+
+test('aset monitoring berstatus Ready Antar masuk antrean', () => {
+  assert.equal(isMonitoringAssetReadyForQueue({ item_delivery_status: 'Ready Antar' }), true);
+  assert.equal(isMonitoringAssetReadyForQueue({ item_delivery_status: ' ready antar ' }), true);
+});
+
+test('aset monitoring bertanda is_system_transfer masuk antrean', () => {
+  assert.equal(isMonitoringAssetReadyForQueue({ item_delivery_status: '', is_system_transfer: true }), true);
+});
+
+test('aset monitoring biasa tidak masuk antrean', () => {
+  assert.equal(isMonitoringAssetReadyForQueue({ item_delivery_status: 'Terima Outlet', is_system_transfer: false }), false);
+  assert.equal(isMonitoringAssetReadyForQueue({}), false);
+  assert.equal(isMonitoringAssetReadyForQueue({ item_delivery_status: 'Ready Gudang SCGA' }), false);
 });
 
 test('item yang sudah punya asset_id tidak diubah', () => {

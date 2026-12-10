@@ -44,10 +44,8 @@ import { applyConfirmedItemsToRequestOrders } from '@/lib/distribution/confirm-s
 import { resolveTransferRegion } from '@/lib/distribution/transfer-sj-sync';
 import { isRoDistributionFinalized } from '@/lib/distribution/ro-visibility';
 import {
-  buildBranchItemKey,
-  buildBranchRoItemKey,
   buildTransferredKeyIndex,
-  extractRoRefFromNotes,
+  isMonitoringAssetReadyForQueue,
   isReadyAssetTransferred,
   linkManualTransferItems,
 } from '@/lib/distribution/transfer-queue-filter';
@@ -126,8 +124,6 @@ export function TransferAssetView({
     user?.email === 'superuser@coffee-arabica.co.id'
   );
 
-  // Dispatched items tracking
-  const [dispatchedKeys, setDispatchedKeys] = useState<string[]>([]);
   const [isSuperUserModalOpen, setIsSuperUserModalOpen] = useState(false);
   const [superUserPasswordInput, setSuperUserPasswordInput] = useState('');
   const [superUserError, setSuperUserError] = useState<string | null>(null);
@@ -146,10 +142,6 @@ export function TransferAssetView({
       const savedMode = localStorage.getItem('ca_queue_view_mode') as 'grid' | 'detail' | 'table';
       if (savedMode && ['grid', 'detail', 'table'].includes(savedMode)) {
         setQueueViewMode(savedMode);
-      }
-      const savedDispatched = localStorage.getItem('ca_dispatched_asset_keys');
-      if (savedDispatched) {
-        setDispatchedKeys(JSON.parse(savedDispatched));
       }
       const savedReceivedQty = localStorage.getItem('ca_received_qty_map');
       if (savedReceivedQty) {
@@ -512,32 +504,21 @@ export function TransferAssetView({
     return list;
   }, [requestOrders, regionFilter]);
 
-  // Antrean aset dari tabel Monitoring Permohonan Aset
-  const baseMonitoringReadyAssets = useMemo(() => {
-    let storedIds: string[] = [];
-    try {
-      const saved = localStorage.getItem('ca_system_transfer_ids');
-      if (saved) {
-        storedIds = JSON.parse(saved);
-      }
-    } catch (e) {}
-
-    return (monitoringAssets || []).filter((a) => {
-      if (!matchesRegion(a.region, regionFilter)) return false;
-      const status = (a.item_delivery_status || '').trim().toLowerCase();
-      const isStored = Boolean(
-        (a.id && storedIds.includes(a.id)) ||
-        (a.external_id && storedIds.includes(a.external_id))
-      );
-      return status === 'ready antar' || Boolean(a.is_system_transfer) || isStored;
-    });
-  }, [monitoringAssets, regionFilter]);
+  // Antrean aset dari tabel Monitoring Permohonan Aset. Status dibaca dari DB
+  // (Ready Antar / is_system_transfer), bukan daftar ID di localStorage.
+  const baseMonitoringReadyAssets = useMemo(
+    () =>
+      (monitoringAssets || []).filter(
+        (a) => matchesRegion(a.region, regionFilter) && isMonitoringAssetReadyForQueue(a)
+      ),
+    [monitoringAssets, regionFilter]
+  );
 
   // Indeks item yang sudah pernah didistribusikan. Kunci kuat memakai asset ID
   // atau cabang + RO + item, sehingga item bernama sama dari RO berbeda tetap tampil.
   const transferredKeyIndex = useMemo(
-    () => buildTransferredKeyIndex(transfers, dispatchedKeys),
-    [transfers, dispatchedKeys]
+    () => buildTransferredKeyIndex(transfers),
+    [transfers]
   );
 
   // Automatic Queue of Assets (Gabungan Kelola RO Ready Stock & Monitoring Aset)
@@ -745,30 +726,6 @@ export function TransferAssetView({
         window.dispatchEvent(new Event('ca_sj_updated'));
         window.dispatchEvent(new Event('storage'));
 
-        // Record all dispatched items so they disappear from Outlet queue
-        const newlyDispatched: string[] = [];
-        linkedItems.forEach((it) => {
-          const branchKey = (toLocation || '').toLowerCase().trim();
-          const itemKey = (it.item_name || '').toLowerCase().trim();
-          if (it.asset_id) newlyDispatched.push(it.asset_id);
-
-          const roRef = extractRoRefFromNotes(it.notes);
-          if (branchKey && itemKey) {
-            if (roRef) {
-              newlyDispatched.push(buildBranchRoItemKey(branchKey, roRef, itemKey));
-            } else if (!it.asset_id) {
-              // Fallback lama hanya bila item tidak punya asset ID maupun referensi RO.
-              newlyDispatched.push(buildBranchItemKey(branchKey, itemKey));
-            }
-          }
-        });
-
-        const updatedKeys = Array.from(new Set([...dispatchedKeys, ...newlyDispatched])).filter(Boolean);
-        setDispatchedKeys(updatedKeys);
-        try {
-          localStorage.setItem('ca_dispatched_asset_keys', JSON.stringify(updatedKeys));
-        } catch (e) {}
-
         setItemsList([]);
         setNotes('');
         setTrackingNumber('');
@@ -800,15 +757,6 @@ export function TransferAssetView({
       const year = new Date().getFullYear();
       const rand = Math.floor(1000 + Math.random() * 9000);
       const itemNote = asset.item_notes || (asset.notes && !asset.notes.startsWith('No. RO:') ? asset.notes : '');
-      const branchKey = (branchName || '').toLowerCase().trim();
-      const itemKey = (asset.item_name || '').toLowerCase().trim();
-      // Referensi RO dipakai agar item bernama sama dari RO lain tidak ikut tersembunyi.
-      const roRef =
-        extractRoRefFromNotes(asset.notes) ||
-        extractRoRefFromNotes(itemNote) ||
-        asset.external_id ||
-        '';
-      const assetKey = asset.id || asset.external_id || (branchKey && itemKey ? `${branchKey}:::${itemKey}` : '');
 
       const formattedItem: TransferItem = {
         id: `ti-dist-${Date.now()}-0`,
@@ -859,20 +807,6 @@ export function TransferAssetView({
         setTransfers((prev) => [json.data, ...prev]);
         window.dispatchEvent(new Event('ca_sj_updated'));
         window.dispatchEvent(new Event('storage'));
-
-        const newKeys = Array.from(new Set([
-          ...dispatchedKeys,
-          assetKey,
-          asset.id || '',
-          branchKey && roRef && itemKey ? buildBranchRoItemKey(branchKey, roRef, itemKey) : '',
-          // Fallback lama hanya untuk aset tanpa asset ID maupun referensi RO.
-          !asset.id && !roRef && branchKey && itemKey ? buildBranchItemKey(branchKey, itemKey) : '',
-        ])).filter(Boolean);
-
-        setDispatchedKeys(newKeys);
-        try {
-          localStorage.setItem('ca_dispatched_asset_keys', JSON.stringify(newKeys));
-        } catch (e) {}
 
         setCopyFeedback(`Surat Jalan ${json.data.surat_jalan_number} berhasil diterbitkan! Item "${asset.item_name}" dipindahkan ke Dokumen Distribusi.`);
         setTimeout(() => setCopyFeedback(null), 3500);
@@ -960,27 +894,6 @@ export function TransferAssetView({
           setSelectedTransfer(updatedDoc);
         }
       }
-
-      // Hapus dari dispatchedKeys agar item kembali muncul di kolom antrean outlet
-      const targetBranch = (transfer.to_location || '').toLowerCase().trim();
-      const targetItem = (itemToDelete.item_name || '').toLowerCase().trim();
-      const branchKey = buildBranchItemKey(targetBranch, targetItem);
-      const roRef = extractRoRefFromNotes(itemToDelete.notes);
-      const branchRoKey = roRef ? buildBranchRoItemKey(targetBranch, roRef, targetItem) : '';
-
-      const updatedKeys = dispatchedKeys.filter((k) => {
-        const key = k.toLowerCase();
-        return (
-          key !== (itemToDelete.asset_id || '').toLowerCase() &&
-          key !== branchKey &&
-          key !== targetItem &&
-          (!branchRoKey || key !== branchRoKey)
-        );
-      });
-      setDispatchedKeys(updatedKeys);
-      try {
-        localStorage.setItem('ca_dispatched_asset_keys', JSON.stringify(updatedKeys));
-      } catch (e) {}
 
       setCopyFeedback(`Item "${itemToDelete.item_name}" berhasil dihapus dari Dokumen Distribusi & dikembalikan ke antrean Outlet.`);
       setTimeout(() => setCopyFeedback(null), 3500);
@@ -1107,13 +1020,6 @@ export function TransferAssetView({
           );
 
           if (monitoringAssetIds.length > 0) {
-            try {
-              const saved = localStorage.getItem('ca_system_transfer_ids');
-              const storedIds: string[] = saved ? JSON.parse(saved) : [];
-              const removeIds = new Set(monitoringAssetIds.map((id) => id.toLowerCase()));
-              const nextIds = storedIds.filter((id) => !removeIds.has(String(id).toLowerCase()));
-              localStorage.setItem('ca_system_transfer_ids', JSON.stringify(nextIds));
-            } catch {}
             window.dispatchEvent(new Event('ca_pr_updated'));
           }
         } catch (assetSyncErr) {
@@ -1141,9 +1047,6 @@ export function TransferAssetView({
       const res = await fetch('/api/transfers/reset', { method: 'POST' });
       const json = await res.json();
       if (json.success) {
-        try {
-          localStorage.removeItem('ca_system_transfer_ids');
-        } catch (e) {}
         setTransfers([]);
         window.dispatchEvent(new Event('ca_transfers_reset'));
         setIsResetConfirmOpen(false);

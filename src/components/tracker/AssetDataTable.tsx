@@ -253,40 +253,19 @@ export function AssetDataTable({ initialItems = EMPTY_ASSET_ITEMS, regionFilter 
   const hiddenCount = AVAILABLE_COLUMNS.filter((col) => visibleColumns[col.id] === false).length;
 
   useEffect(() => {
-    let storedIds: string[] = [];
-    try {
-      const saved = localStorage.getItem('ca_system_transfer_ids');
-      if (saved) {
-        storedIds = JSON.parse(saved);
-      }
-    } catch (e) {
-      console.error('Failed reading localStorage system transfer ids:', e);
-    }
-
+    // Sumber kebenaran checklist Role Transfer adalah kolom DB
+    // `is_system_transfer`, bukan localStorage per browser.
     const itemTransferIds = (initialSnapshot || [])
       .filter((i) => i.is_system_transfer)
       .map((i) => i.id || i.external_id);
 
-    const mergedTransferIds = Array.from(new Set([...itemTransferIds, ...storedIds]));
-    setSystemTransferIds(mergedTransferIds);
-
-    const updatedItems = (initialSnapshot || []).map((it) => {
-      const itId = it.id || it.external_id;
-      if (mergedTransferIds.includes(itId)) {
-        return { ...it, is_system_transfer: true };
-      }
-      return it;
-    });
-
-    setItems(updatedItems);
+    setSystemTransferIds(itemTransferIds);
+    setItems(initialSnapshot || []);
     setCurrentPage(1);
   }, [initialSnapshot]);
 
   useEffect(() => {
     const handleResetEvent = () => {
-      try {
-        localStorage.removeItem('ca_system_transfer_ids');
-      } catch (e) {}
       setSystemTransferIds([]);
       setItems((prev) => prev.map((it) => ({ ...it, is_system_transfer: false })));
     };
@@ -297,7 +276,6 @@ export function AssetDataTable({ initialItems = EMPTY_ASSET_ITEMS, regionFilter 
   const handleResetTransferChecklist = async () => {
     if (!window.confirm('Reset seluruh checklist Role Transfer menjadi 0?')) return;
     try {
-      localStorage.removeItem('ca_system_transfer_ids');
       setSystemTransferIds([]);
       setItems((prev) => prev.map((it) => ({ ...it, is_system_transfer: false })));
       window.dispatchEvent(new Event('ca_transfers_reset'));
@@ -320,12 +298,6 @@ export function AssetDataTable({ initialItems = EMPTY_ASSET_ITEMS, regionFilter 
     }
 
     setSystemTransferIds(updatedIds);
-
-    try {
-      localStorage.setItem('ca_system_transfer_ids', JSON.stringify(updatedIds));
-    } catch (e) {
-      console.error('Failed saving system transfer ids to localStorage:', e);
-    }
 
     setItems((prev) =>
       prev.map((it) => ((it.id === id || it.external_id === id) ? { ...it, is_system_transfer: nextTransferState } : it))
