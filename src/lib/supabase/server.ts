@@ -29,6 +29,7 @@ import {
   PrProcurementStatus,
 } from '../procurement/pr-history';
 import { encodeBranchAndRegion, parseBranchAndRegion } from '../access/app-feature';
+import { computeCacheSignature, isSameCacheSignature, type CacheSignature } from '@/lib/cache/signature';
 import { matchesRoDateRange, RoDateField } from '../distribution/ro-date-filter';
 import { buildRoDuplicateKey } from '../distribution/ro-duplicate';
 import {
@@ -189,10 +190,6 @@ export async function checkSupabaseReachability(): Promise<boolean> {
 }
 
 // Global in-memory cache for fast local access & fallback when Supabase is not yet populated
-type CacheSignature = {
-  count: number;
-  maxUpdatedAt: string | null;
-};
 
 declare global {
   // eslint-disable-next-line no-var
@@ -238,6 +235,7 @@ declare global {
   var __TRANSFERS_CACHE__: {
     items: AssetTransfer[];
     timestamp: number;
+    signature?: CacheSignature;
   } | undefined;
   // eslint-disable-next-line no-var
   var __TRANSFERS_PENDING__: Promise<AssetTransfer[]> | null | undefined;
@@ -245,6 +243,7 @@ declare global {
   var __SJ_CACHE__: {
     items: SuratJalan[];
     timestamp: number;
+    signature?: CacheSignature;
   } | undefined;
   // eslint-disable-next-line no-var
   var __SJ_PENDING__: Promise<SuratJalan[]> | null | undefined;
@@ -261,26 +260,6 @@ declare global {
 
 if (!global.__DELETED_RO_KEYS__) {
   global.__DELETED_RO_KEYS__ = new Set<string>();
-}
-
-/**
- * Signature ringan untuk cache tabel besar (`count` + `updated_at` terbaru).
- * Dipakai saat halaman meminta data "fresh": kalau signature DB masih sama
- * dengan signature saat cache diisi, cache pasti belum berubah sehingga tidak
- * perlu menarik ribuan baris lagi (mis. asset_requests / request_orders).
- */
-function computeCacheSignature(
-  rows: Array<{ updated_at?: string | null }> | null | undefined
-): CacheSignature {
-  const list = rows || [];
-  let maxUpdatedAt: string | null = null;
-  for (const row of list) {
-    const value = row?.updated_at;
-    if (!value) continue;
-    const text = String(value);
-    if (!maxUpdatedAt || text > maxUpdatedAt) maxUpdatedAt = text;
-  }
-  return { count: list.length, maxUpdatedAt };
 }
 
 async function fetchTableSignature(table: string): Promise<CacheSignature | null> {
@@ -307,11 +286,6 @@ async function fetchTableSignature(table: string): Promise<CacheSignature | null
   }
 }
 
-function isSameSignature(a: CacheSignature | undefined, b: CacheSignature | null): boolean {
-  if (!a || !b) return false;
-  return a.count === b.count && (a.maxUpdatedAt || null) === (b.maxUpdatedAt || null);
-}
-
 /**
  * Cek murah sebelum full fetch saat mode fresh: kalau DB belum berubah sejak
  * cache diisi, pakai cache dan perpanjang TTL-nya. Mengembalikan false bila
@@ -323,11 +297,15 @@ async function reuseCacheIfUnchanged(table: string): Promise<boolean> {
       ? global.__ASSET_REQUESTS_CACHE__
       : table === 'request_orders'
         ? global.__RO_CACHE__
-        : undefined;
+        : table === 'asset_transfers'
+          ? global.__TRANSFERS_CACHE__
+          : table === 'surat_jalan'
+            ? global.__SJ_CACHE__
+            : undefined;
   if (!entry || entry.items.length === 0 || !entry.signature) return false;
 
   const dbSignature = await fetchTableSignature(table);
-  if (!isSameSignature(entry.signature, dbSignature)) return false;
+  if (!isSameCacheSignature(entry.signature, dbSignature)) return false;
 
   entry.timestamp = Date.now();
   return true;
@@ -1873,7 +1851,11 @@ function triggerTransfersFetch(): Promise<AssetTransfer[]> {
             // dari DB, sisa cache tidak boleh muncul kembali.
             cache.transfers = data as AssetTransfer[];
             const merged = mergeAssetTransfersLists(data as AssetTransfer[], []);
-            global.__TRANSFERS_CACHE__ = { items: merged, timestamp: Date.now() };
+            global.__TRANSFERS_CACHE__ = {
+              items: merged,
+              timestamp: Date.now(),
+              signature: computeCacheSignature(data as Array<{ updated_at?: string | null }>),
+            };
             return merged;
           }
         } catch {
@@ -1905,6 +1887,12 @@ export async function getAssetTransfers(force = false): Promise<AssetTransfer[]>
       void triggerTransfersFetch();
     }
     return mergeAssetTransfersLists(global.__TRANSFERS_CACHE__.items, cache.transfers || []);
+  }
+
+  // Mode fresh: cukup cek signature. Full fetch hanya saat DB berubah, sehingga
+  // data tetap terbaru tanpa mengunduh seluruh dokumen di setiap polling.
+  if (force && (await reuseCacheIfUnchanged('asset_transfers'))) {
+    return mergeAssetTransfersLists(global.__TRANSFERS_CACHE__!.items, cache.transfers || []);
   }
 
   return triggerTransfersFetch();
@@ -3290,7 +3278,11 @@ function triggerSjFetch(): Promise<SuratJalan[]> {
           clearTimeout(timer);
           if (!error && Array.isArray(data)) {
             sjFromDb = data as SuratJalan[];
-            global.__SJ_CACHE__ = { items: sjFromDb, timestamp: Date.now() };
+            global.__SJ_CACHE__ = {
+              items: sjFromDb,
+              timestamp: Date.now(),
+              signature: computeCacheSignature(sjFromDb as Array<{ updated_at?: string | null }>),
+            };
             // Fetch sukses = DB sumber kebenaran. Buang sisa salinan lokal
             // (termasuk data contoh/seed) agar tidak muncul lagi setelah DB
             // dikosongkan.
@@ -3423,6 +3415,9 @@ export async function getSuratJalanList(
       void triggerSjFetch();
     }
     sjPromise = Promise.resolve(global.__SJ_CACHE__.items);
+  } else if (force && (await reuseCacheIfUnchanged('surat_jalan'))) {
+    // Fresh via signature: pakai cache hanya bila DB tidak berubah.
+    sjPromise = Promise.resolve(global.__SJ_CACHE__!.items);
   } else {
     sjPromise = triggerSjFetch();
   }

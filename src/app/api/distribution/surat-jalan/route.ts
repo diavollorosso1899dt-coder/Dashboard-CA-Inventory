@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const data = await getSuratJalanList(false, { allowTransferFetch: false });
+    const data = await getSuratJalanList(true, { allowTransferFetch: false });
     return NextResponse.json(
       // List tidak mengirim base64 foto/TTD; UI mengambil per dokumen saat bukti dibuka.
       { data: stripSuratJalanProofPayload(data) },

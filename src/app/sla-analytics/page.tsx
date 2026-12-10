@@ -23,7 +23,7 @@ export default async function SlaAnalyticsPage({ searchParams }: PageProps) {
     getAssetRequests({ region, limit: 3000, fresh: true }),
     getRequestOrders(true),
     getBranchOpeningSummaries(region, true),
-    getAssetTransfersLite(),
+    getAssetTransfersLite(true),
   ]);
 
   return (
