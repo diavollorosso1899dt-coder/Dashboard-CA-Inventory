@@ -38,6 +38,23 @@ export function isDistributionBranchHidden(branch?: string | null): boolean {
   return key.length > 0 && HIDDEN_DISTRIBUTION_BRANCHES.has(key);
 }
 
+export interface HiddenBranchVisibility {
+  isSuperUser?: boolean | null;
+  showHidden?: boolean | null;
+}
+
+/**
+ * Hanya superuser yang boleh menampilkan branch tersembunyi. Selain itu,
+ * branch tersebut selalu disaring dari tampilan.
+ */
+export function shouldHideHiddenBranch(
+  branch?: string | null,
+  visibility: HiddenBranchVisibility = {}
+): boolean {
+  if (!isDistributionBranchHidden(branch)) return false;
+  return !(visibility.isSuperUser && visibility.showHidden);
+}
+
 export interface MonitoringAssetReadyLike {
   item_delivery_status?: string | null;
   is_system_transfer?: boolean | null;

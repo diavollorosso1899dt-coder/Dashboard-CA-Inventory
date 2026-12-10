@@ -45,11 +45,12 @@ import { resolveTransferRegion } from '@/lib/distribution/transfer-sj-sync';
 import { isRoDistributionFinalized } from '@/lib/distribution/ro-visibility';
 import {
   buildTransferredKeyIndex,
-  isDistributionBranchHidden,
   isMonitoringAssetReadyForQueue,
   isReadyAssetTransferred,
   linkManualTransferItems,
 } from '@/lib/distribution/transfer-queue-filter';
+import { useHiddenBranchVisibility } from '@/lib/distribution/use-hidden-branches';
+import HiddenBranchToggle from '@/components/ui/HiddenBranchToggle';
 
 const TRANSFER_COLUMNS: ColumnItem[] = [
   { id: 'doc_number', label: 'No. Dokumen & Surat Jalan', defaultVisible: true, alwaysVisible: true },
@@ -124,6 +125,11 @@ export function TransferAssetView({
     user?.role === 'super_user' || 
     user?.email === 'superuser@coffee-arabica.co.id'
   );
+  const {
+    isHidden: isBranchHidden,
+    showHidden: showHiddenBranches,
+    toggle: toggleHiddenBranches,
+  } = useHiddenBranchVisibility();
 
   const [isSuperUserModalOpen, setIsSuperUserModalOpen] = useState(false);
   const [superUserPasswordInput, setSuperUserPasswordInput] = useState('');
@@ -452,7 +458,7 @@ export function TransferAssetView({
       if (ro.status === 'REJECTED' || ro.current_stage === 'DIBATALKAN') return;
       if (!matchesRegion(ro.region, regionFilter)) return;
       // Branch internal (GA) bukan tujuan pengiriman, jadi tidak masuk antrean.
-      if (isDistributionBranchHidden(ro.branch_name)) return;
+      if (isBranchHidden(ro.branch_name)) return;
       // RO yang sudah sampai outlet / selesai tidak boleh masuk antrean lagi.
       // Sebelumnya item Ready Stock dari RO final tetap tampil saat dokumen
       // transfer lama tidak menyimpan asset_id / referensi RO.
@@ -505,7 +511,7 @@ export function TransferAssetView({
       });
     });
     return list;
-  }, [requestOrders, regionFilter]);
+  }, [requestOrders, regionFilter, isBranchHidden]);
 
   // Antrean aset dari tabel Monitoring Permohonan Aset. Status dibaca dari DB
   // (Ready Antar / is_system_transfer), bukan daftar ID di localStorage.
@@ -514,10 +520,10 @@ export function TransferAssetView({
       (monitoringAssets || []).filter(
         (a) =>
           matchesRegion(a.region, regionFilter) &&
-          !isDistributionBranchHidden(a.branch_name) &&
+          !isBranchHidden(a.branch_name) &&
           isMonitoringAssetReadyForQueue(a)
       ),
-    [monitoringAssets, regionFilter]
+    [monitoringAssets, regionFilter, isBranchHidden]
   );
 
   // Indeks item yang sudah pernah didistribusikan. Kunci kuat memakai asset ID
@@ -1304,6 +1310,11 @@ export function TransferAssetView({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            <HiddenBranchToggle
+              canToggle={isSuperUser}
+              showHidden={showHiddenBranches}
+              onToggle={toggleHiddenBranches}
+            />
             {/* Model UI View Switcher */}
             <div className="flex items-center gap-1 bg-white/90 dark:bg-[#1e1f20]/90 p-1 rounded-xl border border-[#c2e7ff] dark:border-[#004a77] text-xs shadow-2xs">
               <span className="text-[10px] font-bold text-[#747775] dark:text-[#8e918f] px-1 uppercase tracking-wider hidden sm:inline">

@@ -8,6 +8,7 @@ import {
   extractRoRefFromNotes,
   isDistributionBranchHidden,
   isMonitoringAssetReadyForQueue,
+  shouldHideHiddenBranch,
   isReadyAssetTransferred,
   linkManualTransferItems,
 } from './transfer-queue-filter.ts';
@@ -185,6 +186,25 @@ test('branch lain tetap tampil di antrean distribusi', () => {
   }
   assert.equal(isDistributionBranchHidden(null), false);
   assert.equal(isDistributionBranchHidden(''), false);
+});
+
+test('branch GA disembunyikan untuk non-superuser', () => {
+  for (const showHidden of [true, false]) {
+    assert.equal(shouldHideHiddenBranch('GA', { isSuperUser: false, showHidden }), true);
+  }
+  assert.equal(shouldHideHiddenBranch('GA', {}), true);
+});
+
+test('superuser dapat menampilkan branch GA', () => {
+  assert.equal(shouldHideHiddenBranch('GA', { isSuperUser: true, showHidden: false }), true);
+  assert.equal(shouldHideHiddenBranch('GA', { isSuperUser: true, showHidden: true }), false);
+});
+
+test('branch biasa tidak pernah disembunyikan', () => {
+  for (const branch of ['Bebek Boedjang Sumatra', 'Gudang Pusat SCGA', null]) {
+    assert.equal(shouldHideHiddenBranch(branch, { isSuperUser: false }), false);
+    assert.equal(shouldHideHiddenBranch(branch, { isSuperUser: true, showHidden: false }), false);
+  }
 });
 
 test('aset monitoring berstatus Ready Antar masuk antrean', () => {

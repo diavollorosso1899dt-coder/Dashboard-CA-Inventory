@@ -36,6 +36,8 @@ import OutletMultiSelect from '@/components/sla/OutletMultiSelect';
 import MultiSelectFilter, { MultiSelectOption } from '@/components/sla/MultiSelectFilter';
 import { SortableHeader, useTableSort } from '@/components/ui/SortableHeader';
 import { buildDistributionQueueKeys, resolveReceivedQuantity } from '@/lib/distribution/received-qty';
+import { useHiddenBranchVisibility } from '@/lib/distribution/use-hidden-branches';
+import HiddenBranchToggle from '@/components/ui/HiddenBranchToggle';
 
 interface InteractiveSlaDashboardProps {
   initialRoOrders: RequestOrder[];
@@ -198,6 +200,12 @@ export default function InteractiveSlaDashboard({
   metrics,
   initialRegion = 'ALL',
 }: InteractiveSlaDashboardProps) {
+  const {
+    isSuperUser,
+    isHidden: isBranchHidden,
+    showHidden: showHiddenBranches,
+    toggle: toggleHiddenBranches,
+  } = useHiddenBranchVisibility();
   const [selectedRegion, setSelectedRegion] = useState<StandardRegion>(normalizeRegion(initialRegion));
   const [activeTab, setActiveTab] = useState<ActiveTab>('RO_SLA');
   
@@ -593,6 +601,7 @@ export default function InteractiveSlaDashboard({
     const q = search.toLowerCase().trim();
     return enrichedOrders.filter((o) => {
       if (!matchesRegion(o.region, selectedRegion)) return false;
+      if (isBranchHidden(o.branch_name)) return false;
       if (selectedBranches.length > 0 && !selectedBranches.includes((o.branch_name || '').trim())) return false;
       if (selectedStage.length > 0) {
         const st = o.current_stage || o.status;
@@ -613,12 +622,13 @@ export default function InteractiveSlaDashboard({
       }
       return true;
     });
-  }, [enrichedOrders, selectedRegion, selectedBranches, selectedStage, dateField, startDate, endDate, selectedStockSource, search]);
+  }, [enrichedOrders, selectedRegion, selectedBranches, selectedStage, dateField, startDate, endDate, selectedStockSource, search, isBranchHidden]);
 
   const baseFilteredItems = useMemo(() => {
     const q = search.toLowerCase().trim();
     return enrichedItems.filter((it) => {
       if (!matchesRegion(it.region, selectedRegion)) return false;
+      if (isBranchHidden(it.branch_name)) return false;
       if (selectedBranches.length > 0 && !selectedBranches.includes((it.branch_name || '').trim())) return false;
       if (selectedStage.length > 0) {
         const st = it.current_stage || it.status;
@@ -637,7 +647,7 @@ export default function InteractiveSlaDashboard({
       }
       return true;
     });
-  }, [enrichedItems, selectedRegion, selectedBranches, selectedStage, dateField, startDate, endDate, selectedStockSource, search]);
+  }, [enrichedItems, selectedRegion, selectedBranches, selectedStage, dateField, startDate, endDate, selectedStockSource, search, isBranchHidden]);
 
   // 5. Final Displayed Lists (applying Status Filter)
   const finalFilteredOrders = useMemo(() => {
@@ -1425,6 +1435,11 @@ export default function InteractiveSlaDashboard({
                     {viewMode === 'ITEM' ? 'item' : 'dokumen RO'})
                   </span>
                 )}
+                <HiddenBranchToggle
+                  canToggle={isSuperUser}
+                  showHidden={showHiddenBranches}
+                  onToggle={toggleHiddenBranches}
+                />
               </div>
             </div>
 

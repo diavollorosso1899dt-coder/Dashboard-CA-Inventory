@@ -50,6 +50,8 @@ import { resolveTransferRegion } from '@/lib/distribution/transfer-sj-sync';
 import { normalizeSjStatus } from '@/lib/distribution/sj-status';
 import { buildPrintUrl } from '@/lib/distribution/surat-jalan-print';
 import { getSuratJalanDisplayNumber } from '@/lib/distribution/surat-jalan-number';
+import { useHiddenBranchVisibility } from '@/lib/distribution/use-hidden-branches';
+import HiddenBranchToggle from '@/components/ui/HiddenBranchToggle';
 
 interface SuratJalanListViewProps {
   isHistoryOnly?: boolean;
@@ -78,6 +80,12 @@ export interface GroupedSuratJalanRow {
 
 export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalanListViewProps) {
   const { user } = useAuth();
+  const {
+    isSuperUser,
+    isHidden: isBranchHidden,
+    showHidden: showHiddenBranches,
+    toggle: toggleHiddenBranches,
+  } = useHiddenBranchVisibility();
   const searchParams = useSearchParams();
   const urlRegion = searchParams ? searchParams.get('region') : null;
   const [regionFilter, setRegionFilter] = useState<StandardRegion>(normalizeRegion(urlRegion));
@@ -480,6 +488,9 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
         toLocation: sj.branch_name || sj.tujuan_outlet_nama || '',
       });
       if (!matchesRegion(sjRegion, regionFilter)) return false;
+      // Branch internal (GA) tersembunyi secara default; superuser bisa
+      // menampilkannya lewat toggle.
+      if (isBranchHidden(sj.tujuan_outlet_nama || sj.branch_name)) return false;
 
       const norm = normalizeSjStatus(sj.status);
 
@@ -528,7 +539,7 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
 
       return true;
     });
-  }, [sjList, regionFilter, statusFilter, search, startDate, endDate]);
+  }, [sjList, regionFilter, statusFilter, search, startDate, endDate, isBranchHidden]);
 
   const handleExportCsv = () => {
     if (filteredList.length === 0) {
@@ -963,6 +974,11 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
               )}
             </div>
             <div className="flex items-center gap-2 flex-wrap">
+              <HiddenBranchToggle
+                canToggle={isSuperUser}
+                showHidden={showHiddenBranches}
+                onToggle={toggleHiddenBranches}
+              />
               <Link
                 href="/distribution/sla"
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-xs font-semibold transition-colors shadow-2xs"
