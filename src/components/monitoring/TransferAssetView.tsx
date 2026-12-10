@@ -45,6 +45,7 @@ import { resolveTransferRegion } from '@/lib/distribution/transfer-sj-sync';
 import { isRoDistributionFinalized } from '@/lib/distribution/ro-visibility';
 import {
   buildTransferredKeyIndex,
+  isDistributionBranchHidden,
   isMonitoringAssetReadyForQueue,
   isReadyAssetTransferred,
   linkManualTransferItems,
@@ -450,6 +451,8 @@ export function TransferAssetView({
     (requestOrders || []).forEach((ro) => {
       if (ro.status === 'REJECTED' || ro.current_stage === 'DIBATALKAN') return;
       if (!matchesRegion(ro.region, regionFilter)) return;
+      // Branch internal (GA) bukan tujuan pengiriman, jadi tidak masuk antrean.
+      if (isDistributionBranchHidden(ro.branch_name)) return;
       // RO yang sudah sampai outlet / selesai tidak boleh masuk antrean lagi.
       // Sebelumnya item Ready Stock dari RO final tetap tampil saat dokumen
       // transfer lama tidak menyimpan asset_id / referensi RO.
@@ -509,7 +512,10 @@ export function TransferAssetView({
   const baseMonitoringReadyAssets = useMemo(
     () =>
       (monitoringAssets || []).filter(
-        (a) => matchesRegion(a.region, regionFilter) && isMonitoringAssetReadyForQueue(a)
+        (a) =>
+          matchesRegion(a.region, regionFilter) &&
+          !isDistributionBranchHidden(a.branch_name) &&
+          isMonitoringAssetReadyForQueue(a)
       ),
     [monitoringAssets, regionFilter]
   );

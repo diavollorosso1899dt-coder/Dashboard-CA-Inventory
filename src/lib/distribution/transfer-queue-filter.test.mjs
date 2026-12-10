@@ -6,6 +6,7 @@ import {
   buildBranchRoItemKey,
   buildTransferredKeyIndex,
   extractRoRefFromNotes,
+  isDistributionBranchHidden,
   isMonitoringAssetReadyForQueue,
   isReadyAssetTransferred,
   linkManualTransferItems,
@@ -170,6 +171,20 @@ test('item manual tidak dihubungkan bila cabang tujuan berbeda', () => {
   );
 
   assert.equal(linked[0].asset_id, undefined);
+});
+
+test('branch GA disembunyikan dari antrean distribusi', () => {
+  for (const branch of ['GA', 'ga', ' GA ', 'Ga']) {
+    assert.equal(isDistributionBranchHidden(branch), true, `${branch} harus disembunyikan`);
+  }
+});
+
+test('branch lain tetap tampil di antrean distribusi', () => {
+  for (const branch of ['Gudang Pusat SCGA', 'Bebek Boedjang Sumatra', 'GAP', 'Soto Semar Ayani 2']) {
+    assert.equal(isDistributionBranchHidden(branch), false, `${branch} harus tetap tampil`);
+  }
+  assert.equal(isDistributionBranchHidden(null), false);
+  assert.equal(isDistributionBranchHidden(''), false);
 });
 
 test('aset monitoring berstatus Ready Antar masuk antrean', () => {

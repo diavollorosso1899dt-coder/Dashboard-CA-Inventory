@@ -27,6 +27,17 @@ export interface TransferredKeyIndex {
   legacyBranchItemKeys: Set<string>;
 }
 
+/**
+ * Branch internal yang tidak boleh masuk antrean Pemantauan Distribusi.
+ * GA adalah gudang internal, bukan outlet tujuan pengiriman.
+ */
+const HIDDEN_DISTRIBUTION_BRANCHES = new Set(['ga']);
+
+export function isDistributionBranchHidden(branch?: string | null): boolean {
+  const key = (branch || '').trim().toLowerCase();
+  return key.length > 0 && HIDDEN_DISTRIBUTION_BRANCHES.has(key);
+}
+
 export interface MonitoringAssetReadyLike {
   item_delivery_status?: string | null;
   is_system_transfer?: boolean | null;
