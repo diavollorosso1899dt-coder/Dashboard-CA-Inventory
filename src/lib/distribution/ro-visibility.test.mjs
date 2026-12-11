@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isRoDistributionFinalized, isRoFinalizedForActiveList, isStaleUnprocessedSheetRo } from './ro-visibility.ts';
+import { isRoDistributionFinalized, isRoFinalizedForActiveList, isRoItemPendingForDistribution, isStaleUnprocessedSheetRo } from './ro-visibility.ts';
 
 test('RO on proses tetap tampil di Kelola RO', () => {
   assert.equal(
@@ -249,4 +249,48 @@ test('antrean distribusi mengecualikan RO batal dan semua tahap final', () => {
       `tahap ${stage} harus keluar dari antrean`
     );
   }
+});
+test('item Ready Stock pada RO final tetap tampil bila belum pernah didistribusikan', () => {
+  assert.equal(
+    isRoItemPendingForDistribution(
+      { status: 'CHECKLIST_DONE', current_stage: 'ASET_SAMPAI' },
+      { stock_source: 'GUDANG_SCGA', quantity_fulfilled: 0 }
+    ),
+    true
+  );
+  assert.equal(
+    isRoItemPendingForDistribution(
+      { status: 'COMPLETED', current_stage: 'SELESAI' },
+      { stock_source: 'GUDANG_SCGA' }
+    ),
+    true
+  );
+});
+
+test('item Ready Stock pada RO final yang sudah terpenuhi tidak tampil lagi', () => {
+  assert.equal(
+    isRoItemPendingForDistribution(
+      { status: 'CHECKLIST_DONE', current_stage: 'ASET_SAMPAI' },
+      { stock_source: 'GUDANG_SCGA', quantity_fulfilled: 2 }
+    ),
+    false
+  );
+});
+
+test('item non Ready Stock dan RO batal tidak masuk antrean distribusi', () => {
+  assert.equal(
+    isRoItemPendingForDistribution(
+      { status: 'READY_STOCK', current_stage: 'READY_STOCK' },
+      { stock_source: 'PR_VENDOR', quantity_fulfilled: 0 }
+    ),
+    false
+  );
+  assert.equal(
+    isRoItemPendingForDistribution(
+      { status: 'DIBATALKAN', current_stage: 'DIBATALKAN' },
+      { stock_source: 'GUDANG_SCGA', quantity_fulfilled: 0 }
+    ),
+    false,
+    'RO batal tetap tidak tampil'
+  );
 });

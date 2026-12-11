@@ -42,7 +42,7 @@ import { normalizeRegion, matchesRegion, StandardRegion } from '@/lib/utils/regi
 import { useAuth } from '@/components/auth/AuthContext';
 import { applyConfirmedItemsToRequestOrders } from '@/lib/distribution/confirm-surat-jalan';
 import { resolveTransferRegion } from '@/lib/distribution/transfer-sj-sync';
-import { isRoDistributionFinalized } from '@/lib/distribution/ro-visibility';
+import { isRoItemPendingForDistribution } from '@/lib/distribution/ro-visibility';
 import {
   buildTransferredKeyIndex,
   isMonitoringAssetReadyForQueue,
@@ -459,10 +459,6 @@ export function TransferAssetView({
       if (!matchesRegion(ro.region, regionFilter)) return;
       // Branch internal (GA) bukan tujuan pengiriman, jadi tidak masuk antrean.
       if (isBranchHidden(ro.branch_name)) return;
-      // RO yang sudah sampai outlet / selesai tidak boleh masuk antrean lagi.
-      // Sebelumnya item Ready Stock dari RO final tetap tampil saat dokumen
-      // transfer lama tidak menyimpan asset_id / referensi RO.
-      if (isRoDistributionFinalized(ro)) return;
 
       // Dokumen RO yang memiliki item Ready Stock atau sudah dialokasikan statusnya
       const hasReadyItem = (ro.items || []).some((it) => it.stock_source === 'GUDANG_SCGA');
@@ -487,8 +483,9 @@ export function TransferAssetView({
         ro.request_date ||
         (ro.created_at ? ro.created_at.split('T')[0] : null);
       (ro.items || []).forEach((item) => {
-        // Hanya item yang berstatus Ready Stock (GUDANG_SCGA)
-        if (item.stock_source === 'GUDANG_SCGA') {
+        // Item Ready Stock yang belum terpenuhi tetap tampil walau RO final;
+        // item yang sudah terpenuhi tidak ditampilkan lagi.
+        if (isRoItemPendingForDistribution(ro, item)) {
           list.push({
             id: `ro-${ro.id}-${item.id || encodeURIComponent(item.item_name)}`,
             external_id: ro.ro_number,

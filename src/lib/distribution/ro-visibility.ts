@@ -53,6 +53,31 @@ export function isRoDistributionFinalized(ro: RoVisibilityInput): boolean {
   );
 }
 
+export interface RoDistributionItemInput {
+  stock_source?: string | null;
+  quantity_fulfilled?: number | null;
+}
+
+/**
+ * Item Ready Stock tetap perlu dikirim bila belum pernah didistribusikan,
+ * termasuk saat RO sudah final (mis. RO ditutup sebelum semua item terkirim).
+ * Item pada RO final yang sudah terpenuhi tidak ditampilkan lagi.
+ */
+export function isRoItemPendingForDistribution(
+  ro: RoVisibilityInput,
+  item: RoDistributionItemInput
+): boolean {
+  if (item.stock_source !== 'GUDANG_SCGA') return false;
+
+  const stage = ro.current_stage || ro.status;
+  if (CANCELLED_STAGES.has(String(stage)) || CANCELLED_STAGES.has(String(ro.status))) {
+    return false;
+  }
+
+  if (!isRoDistributionFinalized(ro)) return true;
+  return (Number(item.quantity_fulfilled) || 0) === 0;
+}
+
 export function isRoFinalizedForActiveList(ro: RoVisibilityInput): boolean {
   const items = Array.isArray(ro.items) ? ro.items : [];
   const stage = ro.current_stage || ro.status;
