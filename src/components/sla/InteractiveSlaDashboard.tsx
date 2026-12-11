@@ -36,6 +36,7 @@ import OutletMultiSelect from '@/components/sla/OutletMultiSelect';
 import MultiSelectFilter, { MultiSelectOption } from '@/components/sla/MultiSelectFilter';
 import { SortableHeader, useTableSort } from '@/components/ui/SortableHeader';
 import { buildDistributionQueueKeys, resolveReceivedQuantity } from '@/lib/distribution/received-qty';
+import { isTransferReceived, resolveOutletReceivedDate } from '@/lib/distribution/sla-received-date';
 import { useHiddenBranchVisibility } from '@/lib/distribution/use-hidden-branches';
 import HiddenBranchToggle from '@/components/ui/HiddenBranchToggle';
 
@@ -455,7 +456,9 @@ export default function InteractiveSlaDashboard({
         const matched = transferItemMap.get(assetKey) || transferItemMap.get(roItemKey) || transferItemMap.get(branchItemKey);
 
         const shippingDate = matched?.transfer.transfer_date || null;
-        const receivedDate = matched?.transfer.received_date || ro.arrival_datetime || null;
+        // Hanya serah terima dokumen transfer yang dihitung sebagai tanggal
+        // diterima outlet; arrival_datetime RO adalah kedatangan di gudang.
+        const receivedDate = resolveOutletReceivedDate(matched);
         const sjNumber = matched?.transfer.surat_jalan_number || null;
         const transferStatus = matched?.transfer.status || null;
         const courier = matched?.transfer.expedition_courier || null;
@@ -468,7 +471,7 @@ export default function InteractiveSlaDashboard({
           slaLeadTimeDays = Math.max(0, Math.round((shipTime - reqTime) / (1000 * 60 * 60 * 24)));
         }
 
-        const isTransferredAndReceived = transferStatus === 'RECEIVED' || Boolean(receivedDate);
+        const isTransferredAndReceived = isTransferReceived(matched);
         const isFulfilled = (it.quantity_fulfilled || 0) >= (it.quantity_ordered || 1) || isTransferredAndReceived;
         
         let itemSlaCategory = ro.slaCategory;
