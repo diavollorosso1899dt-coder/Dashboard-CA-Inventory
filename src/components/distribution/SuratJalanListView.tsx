@@ -50,6 +50,7 @@ import { resolveTransferRegion } from '@/lib/distribution/transfer-sj-sync';
 import { normalizeSjStatus } from '@/lib/distribution/sj-status';
 import { buildPrintUrl } from '@/lib/distribution/surat-jalan-print';
 import { getSuratJalanDisplayNumber } from '@/lib/distribution/surat-jalan-number';
+import { resolveItemRoId } from '@/lib/distribution/item-ro-id';
 import { useHiddenBranchVisibility } from '@/lib/distribution/use-hidden-branches';
 import HiddenBranchToggle from '@/components/ui/HiddenBranchToggle';
 
@@ -1927,28 +1928,8 @@ export default function SuratJalanListView({ isHistoryOnly = false }: SuratJalan
                         const sourceStatus = normalizeSjStatus(sourceDoc.status);
                         const sjReferenceDate =
                           sourceDoc.delivery_date || sourceDoc.tanggal_kirim || sourceDoc.created_at;
-                        const roFromNotes = String(it.notes || '').match(
-                          /RO[:\-\s]*([A-Za-z0-9.\-]*\d[A-Za-z0-9.\-]*)/i
-                        )?.[1];
-                        const noteRo = roFromNotes
-                          ? /^RO[-\s]/i.test(roFromNotes)
-                            ? roFromNotes
-                            : `RO-${roFromNotes}`
-                          : '';
-                        const roCandidates = [
-                          it.ro_nomor,
-                          it.ro_number,
-                          it.source_ro,
-                          noteRo,
-                          sourceDoc.ro_nomor,
-                          sourceDoc.ro_number,
-                        ].filter(Boolean) as string[];
-                        // Nomor RO asli diutamakan; referensi DIST/TRF hanya
-                        // dipakai bila dokumen memang tidak punya nomor RO.
-                        const roId =
-                          roCandidates.find((value) => /^RO[-\s]/i.test(value)) ||
-                          roCandidates[0] ||
-                          '-';
+                        // Hanya nomor RO asli yang ditampilkan; referensi DIST/TRF bukan RO ID.
+                        const roId = resolveItemRoId(it, sourceDoc);
                         return (
                           <tr key={it.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                             <td className="py-2.5 px-2 sm:px-3 text-center font-medium text-slate-500">{idx + 1}</td>
