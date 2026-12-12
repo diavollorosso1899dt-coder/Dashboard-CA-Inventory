@@ -29,6 +29,7 @@ import {
   ZoomIn,
   Upload,
   FileEdit,
+  Loader2,
   Trash2,
   AlertTriangle
 } from 'lucide-react';
@@ -88,6 +89,7 @@ export default function ItemMasterView({ initialItems }: ItemMasterViewProps) {
   const [selectedPreviewImage, setSelectedPreviewImage] = useState<{ url: string; name: string } | null>(null);
   const [uploadModalTarget, setUploadModalTarget] = useState<{ itemName: string; currentImageUrl?: string | null } | null>(null);
   const [editingSpecItem, setEditingSpecItem] = useState<MasterAssetItem | null>(null);
+  const [specFetchingId, setSpecFetchingId] = useState<string | null>(null);
   const [itemToDelete, setItemToDelete] = useState<MasterAssetItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -147,6 +149,35 @@ export default function ItemMasterView({ initialItems }: ItemMasterViewProps) {
       )
     );
     setSyncFeedback(`Spesifikasi "${updatedItemName}" berhasil disimpan ke Supabase!`);
+  };
+
+  const handleFetchSpecFromSheet = async (item: MasterAssetItem) => {
+    if (specFetchingId) return;
+    setSpecFetchingId(item.id);
+    setSyncFeedback(null);
+    try {
+      const res = await fetch('/api/items/spec-from-sheet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ itemName: item.item_name }),
+      });
+      const json = await res.json();
+      if (json.success && json.specification) {
+        // Buka editor dengan isi dari sheet; user tetap menekan Simpan.
+        setEditingSpecItem({ ...item, specification: json.specification });
+        setSyncFeedback(
+          `Spesifikasi "${item.item_name}" diambil dari sheet. Periksa lalu klik Simpan.`
+        );
+      } else {
+        setSyncFeedback(
+          json.message || `Spesifikasi "${item.item_name}" tidak ditemukan di sheet.`
+        );
+      }
+    } catch (err: any) {
+      setSyncFeedback(`Gagal mengambil spesifikasi dari sheet: ${err.message}`);
+    } finally {
+      setSpecFetchingId(null);
+    }
   };
 
   // Pagination state
@@ -719,26 +750,57 @@ export default function ItemMasterView({ initialItems }: ItemMasterViewProps) {
                                     <span className="line-clamp-2">{it.specification}</span>
                                   )
                                 ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingSpecItem(it)}
-                                    className="text-[11px] text-amber-600 hover:underline inline-flex items-center gap-1 font-medium"
-                                    title="Tambah spesifikasi teknis"
-                                  >
-                                    <FileEdit className="w-3 h-3" />
-                                    <span>+ Tambah Spek</span>
-                                  </button>
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingSpecItem(it)}
+                                      className="text-[11px] text-amber-600 hover:underline inline-flex items-center gap-1 font-medium"
+                                      title="Tambah spesifikasi teknis"
+                                    >
+                                      <FileEdit className="w-3 h-3" />
+                                      <span>+ Tambah Spek</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleFetchSpecFromSheet(it)}
+                                      disabled={specFetchingId === it.id}
+                                      className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 font-medium disabled:opacity-50 disabled:no-underline"
+                                      title="Ambil spesifikasi dari Spreadsheet yang sudah ada"
+                                    >
+                                      {specFetchingId === it.id ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : (
+                                        <FileSpreadsheet className="w-3 h-3" />
+                                      )}
+                                      <span>Dari Sheet</span>
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                               {it.specification && (
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingSpecItem(it)}
-                                  className="p-1 rounded text-slate-400 hover:text-amber-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition opacity-0 group-hover/spec:opacity-100 shrink-0"
-                                  title="Edit spesifikasi teknis"
-                                >
-                                  <FileEdit className="w-3.5 h-3.5" />
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingSpecItem(it)}
+                                    className="p-1 rounded text-slate-400 hover:text-amber-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition opacity-0 group-hover/spec:opacity-100 shrink-0"
+                                    title="Edit spesifikasi teknis"
+                                  >
+                                    <FileEdit className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleFetchSpecFromSheet(it)}
+                                    disabled={specFetchingId === it.id}
+                                    className="p-1 rounded text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition opacity-0 group-hover/spec:opacity-100 shrink-0 disabled:opacity-50"
+                                    title="Ambil ulang spesifikasi dari Spreadsheet yang sudah ada"
+                                  >
+                                    {specFetchingId === it.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>
