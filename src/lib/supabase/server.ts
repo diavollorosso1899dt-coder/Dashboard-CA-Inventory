@@ -29,6 +29,7 @@ import {
   PrProcurementStatus,
 } from '../procurement/pr-history';
 import { encodeBranchAndRegion, parseBranchAndRegion } from '../access/app-feature';
+import { detectMasterSheetColumns } from '../master/master-sheet-columns';
 import { computeCacheSignature, isSameCacheSignature, type CacheSignature } from '@/lib/cache/signature';
 import {
   stripSuratJalanProofPayload,
@@ -4161,9 +4162,12 @@ export interface MasterAssetItem {
   created_at?: string;
 }
 
-const MASTER_ASSET_GOOGLE_SHEET_CSV_URL =
-  process.env.GOOGLE_SHEET_MASTER_ASSET_URL ||
-  'https://docs.google.com/spreadsheets/d/1ie4cLxARxPHDSwH-rERxYbxbmk99mQPMHy2wJUOgpIQ/export?format=csv&gid=529914403';
+const MASTER_ASSET_SHEET_URLS = [
+  process.env.GOOGLE_SHEET_MASTER_KALBAR_URL ||
+    'https://docs.google.com/spreadsheets/d/1xma83YRtP0WbjDnUFjmhgie3mWDgejV95HhlZX0sEvk/export?format=csv&gid=109322565',
+  process.env.GOOGLE_SHEET_MASTER_JABO_URL ||
+    'https://docs.google.com/spreadsheets/d/1m1n3NjsS0Eke2IyGRkDX6BR_aletsy_29Js2aPq7WIs/export?format=csv&gid=109322565',
+];
 let cachedMasterCatalog: MasterAssetItem[] | null = null;
 let masterCatalogLastFetched = 0;
 
@@ -4176,20 +4180,38 @@ export async function syncMasterAssetCatalogFromSheet(
   message: string;
 }> {
   try {
-    const response = await fetch(MASTER_ASSET_GOOGLE_SHEET_CSV_URL, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-      next: { revalidate: 0 },
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gagal mengunduh Spreadsheet Master Aset (HTTP ${response.status})`);
-    }
-
-    const csvText = await response.text();
-    const lines = csvText.split('\n');
     const items: MasterAssetItem[] = [];
     const seenNames = new Set<string>();
     const classifications = new Set<string>();
+    const sheetRows: Array<{
+      line: string;
+      map: ReturnType<typeof detectMasterSheetColumns>;
+    }> = [];
+
+    // Master Aset terdiri dari sheet Kalbar dan Jabo. Kolom dideteksi dari
+    // header masing-masing sheet agar perubahan layout tidak menggeser nama item.
+    for (const sheetUrl of MASTER_ASSET_SHEET_URLS) {
+      try {
+        const response = await fetch(sheetUrl, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+          next: { revalidate: 0 },
+        });
+        if (!response.ok) {
+          console.warn(`[Master Aset] Gagal unduh sheet (HTTP ${response.status}): ${sheetUrl}`);
+          continue;
+        }
+        const csvText = await response.text();
+        const lines = csvText.split('\n');
+        if (lines.length === 0) continue;
+        const map = detectMasterSheetColumns(parseRoCsvLine(lines[0] || ''));
+        for (let i = 1; i < lines.length; i += 1) {
+          if (!lines[i].trim()) continue;
+          sheetRows.push({ line: lines[i], map });
+        }
+      } catch (sheetErr: any) {
+        console.warn('[Master Aset] Gagal membaca sheet:', sheetErr?.message || sheetErr);
+      }
+    }
 
     // Muat foto dan spesifikasi langsung dari tabel Database Supabase (asset_requests) & Storage
     const dbImages: Record<string, string> = {};
@@ -4239,23 +4261,29 @@ export async function syncMasterAssetCatalogFromSheet(
       }
     }
 
-    for (let i = 1; i < lines.length; i++) {
-      const line = lines[i];
-      if (!line.trim()) continue;
+    for (const { line, map } of sheetRows) {
       const cols = parseRoCsvLine(line);
 
-      let rawName = cols[7]?.trim();
-      let unit = cols[8]?.trim() || 'unit';
-      let akun = cols[9]?.trim() || 'General';
+      let rawName = cols[map.nameIdx]?.trim();
+      let unit = cols[map.unitIdx]?.trim() || 'unit';
+      let akun = cols[map.classificationIdx]?.trim() || 'General';
 
-      // Guard shifted columns (seperti nomor urut "1" masuk ke nama barang)
-      if (rawName && /^\d+$/.test(rawName) && cols[9] && cols[9].trim().length > 1) {
+      // Guard layout lama (nomor urut "1" masuk ke nama barang).
+      if (
+        !map.detected &&
+        rawName &&
+        /^\d+$/.test(rawName) &&
+        cols[9] &&
+        cols[9].trim().length > 1
+      ) {
         rawName = cols[9].trim();
         unit = cols[10]?.trim() || 'unit';
         akun = cols[11]?.trim() || 'General';
       }
 
       if (!rawName) continue;
+      // Pada layout baru, kolom No berisi angka; jangan dijadikan nama item.
+      if (map.detected && /^\d+([.,]\d+)?$/.test(rawName)) continue;
       const akunLower = akun.toLowerCase();
       if (akunLower === 'perlengkapan tetap') akun = 'Perlengkapan Tetap';
       else if (akunLower === 'peralatan') akun = 'Peralatan';
@@ -4268,8 +4296,8 @@ export async function syncMasterAssetCatalogFromSheet(
 
       classifications.add(akun);
 
-      const imgRaw = cols[10]?.trim();
-      const specRaw = cols[11]?.trim();
+      const imgRaw = map.photoIdx >= 0 ? cols[map.photoIdx]?.trim() : '';
+      const specRaw = map.specIdx >= 0 ? cols[map.specIdx]?.trim() : '';
 
       // Prioritas 1: Ambil foto dari Supabase Database (asset_requests), Storage manifest, atau local helper
       const rawLower = rawName.toLowerCase();
