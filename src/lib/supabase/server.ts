@@ -31,6 +31,8 @@ import {
 import { encodeBranchAndRegion, parseBranchAndRegion } from '../access/app-feature';
 import { detectMasterSheetColumns } from '../master/master-sheet-columns';
 import { pickMasterPhoto } from '../master/master-photo';
+import { parseCsvRecords } from '../master/master-csv';
+import { pickMasterSpecification } from '../master/master-spec';
 import { computeCacheSignature, isSameCacheSignature, type CacheSignature } from '@/lib/cache/signature';
 import {
   stripSuratJalanProofPayload,
@@ -4185,7 +4187,7 @@ export async function syncMasterAssetCatalogFromSheet(
     const seenNames = new Set<string>();
     const classifications = new Set<string>();
     const sheetRows: Array<{
-      line: string;
+      record: string[];
       map: ReturnType<typeof detectMasterSheetColumns>;
     }> = [];
 
@@ -4202,12 +4204,13 @@ export async function syncMasterAssetCatalogFromSheet(
           continue;
         }
         const csvText = await response.text();
-        const lines = csvText.split('\n');
-        if (lines.length === 0) continue;
-        const map = detectMasterSheetColumns(parseRoCsvLine(lines[0] || ''));
-        for (let i = 1; i < lines.length; i += 1) {
-          if (!lines[i].trim()) continue;
-          sheetRows.push({ line: lines[i], map });
+        const records = parseCsvRecords(csvText);
+        if (records.length === 0) continue;
+        const map = detectMasterSheetColumns(records[0] || []);
+        for (let i = 1; i < records.length; i += 1) {
+          const record = records[i];
+          if (!record.some((value) => String(value || '').trim())) continue;
+          sheetRows.push({ record, map });
         }
       } catch (sheetErr: any) {
         console.warn('[Master Aset] Gagal membaca sheet:', sheetErr?.message || sheetErr);
@@ -4262,9 +4265,7 @@ export async function syncMasterAssetCatalogFromSheet(
       }
     }
 
-    for (const { line, map } of sheetRows) {
-      const cols = parseRoCsvLine(line);
-
+    for (const { record: cols, map } of sheetRows) {
       let rawName = cols[map.nameIdx]?.trim();
       let unit = cols[map.unitIdx]?.trim() || 'unit';
       let akun = cols[map.classificationIdx]?.trim() || 'General';
@@ -4309,22 +4310,28 @@ export async function syncMasterAssetCatalogFromSheet(
         local: getItemImageUrl(rawName),
       });
 
-      const customSpec =
-        dbSpecs[rawName] !== undefined
-          ? dbSpecs[rawName]
-          : dbSpecs[rawLower] !== undefined
-          ? dbSpecs[rawLower]
-          : supabaseSpecs[rawName] !== undefined
-          ? supabaseSpecs[rawName]
-          : getItemSpecification(rawName);
-      let specification = customSpec !== null && customSpec !== undefined ? customSpec : (specRaw || '');
+      const specIsImage =
+        Boolean(specRaw) &&
+        specRaw.startsWith('http') &&
+        (specRaw.includes('drive.google.com') || /\.(png|jpe?g|webp|gif)/i.test(specRaw));
+      const dbSpec =
+        dbSpecs[rawName] ??
+        dbSpecs[rawLower] ??
+        supabaseSpecs[rawName] ??
+        supabaseSpecs[rawLower] ??
+        '';
+      const localSpec = getItemSpecification(rawName) || '';
+      let specification = pickMasterSpecification({
+        db: dbSpec,
+        sheet: specIsImage ? '' : specRaw,
+        local: localSpec,
+      });
 
       if (!photoUrl) {
         if (imgRaw && (imgRaw.startsWith('http') || imgRaw.includes('drive.google.com'))) {
           photoUrl = imgRaw;
-        } else if (specRaw && (specRaw.startsWith('http') && (specRaw.includes('drive.google.com') || /\.(png|jpe?g|webp|gif)/i.test(specRaw)))) {
+        } else if (specIsImage) {
           photoUrl = specRaw;
-          specification = '';
         }
       }
 
@@ -4340,8 +4347,8 @@ export async function syncMasterAssetCatalogFromSheet(
         if (photoUrl) {
           setItemImageOverride(rawName, photoUrl);
         }
-        if (customSpec) {
-          setItemSpecificationOverride(rawName, customSpec);
+        if (dbSpec || localSpec) {
+          setItemSpecificationOverride(rawName, specification);
         }
       }
 
