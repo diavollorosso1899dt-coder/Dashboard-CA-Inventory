@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isUsableMasterPhoto, pickMasterPhoto } from './master-photo.ts';
+import { isLikelyImageUrl, isUsableMasterPhoto, pickMasterPhoto } from './master-photo.ts';
 
 test('gambar DB tetap prioritas utama', () => {
   assert.equal(
@@ -62,6 +62,34 @@ test('placeholder lokal dipakai bila tidak ada gambar lain', () => {
 test('tanpa sumber gambar menghasilkan null', () => {
   assert.equal(pickMasterPhoto({}), null);
   assert.equal(pickMasterPhoto({ sheet: '', local: '' }), null);
+});
+
+test('URL gambar dari host umum dianggap gambar', () => {
+  for (const url of [
+    'https://encrypted-tbn0.gstatic.com/shopping?q=tbn:abc',
+    'https://lw-cdn.com/images/x/5522197.jpg',
+    'https://images.tokopedia.net/img/cache/700/product.jpg',
+    'https://ywsndzqhtguwytwslvxm.supabase.co/storage/v1/object/public/x.jpg',
+  ]) {
+    assert.equal(isLikelyImageUrl(url), true, url);
+  }
+});
+
+test('halaman produk bukan URL gambar', () => {
+  for (const url of [
+    'https://s.shopee.co.id/abc123',
+    'https://id.shp.ee/xyz',
+    'https://www.tokopedia.com/shop/product-name',
+  ]) {
+    assert.equal(isLikelyImageUrl(url), false, url);
+  }
+});
+
+test('URL produk di kolom Gambar tidak menutupi placeholder lokal', () => {
+  assert.equal(
+    pickMasterPhoto({ sheet: 'https://s.shopee.co.id/abc123', local: '/uploads/x.png' }),
+    '/uploads/x.png'
+  );
 });
 
 test('URL Google Drive dianggap gambar valid', () => {

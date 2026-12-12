@@ -49,3 +49,11 @@ test('baris contoh/header dianggap placeholder, bukan RO', () => {
 test('parseRoCsvLine menjaga koma di dalam tanda kutip', () => {
   assert.deepEqual(parseRoCsvLine('1,"Harga, khusus",3'), ['1', 'Harga, khusus', '3']);
 });
+
+test('parseRoCsvLine membaca kutip ganda yang di-escape', () => {
+  assert.deepEqual(parseRoCsvLine('1,"Kunci T ""10""",3'), [
+    '1',
+    'Kunci T "10"',
+    '3',
+  ]);
+});

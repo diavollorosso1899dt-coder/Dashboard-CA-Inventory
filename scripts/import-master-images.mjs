@@ -117,6 +117,22 @@ function parseNames(sheetXml, strings, nameIdx = 8) {
   return byRow;
 }
 
+function parseColumnText(sheetXml, strings, colIdx) {
+  const byRow = new Map();
+  const letter = columnLetter(colIdx);
+  for (const rm of sheetXml.matchAll(/<row r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)) {
+    const row = Number(rm[1]);
+    const cell = rm[2].match(new RegExp(`<c r="${letter}${row}"[^>]*>([\\s\\S]*?)</c>`));
+    if (!cell) continue;
+    const shared = cell[1].match(/<v>(\d+)<\/v>/);
+    if (shared) {
+      const value = (strings[Number(shared[1])] || '').trim();
+      if (value) byRow.set(row, value);
+    }
+  }
+  return byRow;
+}
+
 function parseAnchors(drawingXml, relsXml) {
   const rels = new Map();
   for (const m of relsXml.matchAll(/Id="([^"]+)"[^>]*Target="([^"]+)"/g)) {
@@ -161,11 +177,12 @@ function readTextEntries(file) {
   const nameIdx = detectedNameIdx >= 0 ? detectedNameIdx : 8;
   const photoIdx = detectedPhotoIdx >= 0 ? detectedPhotoIdx : 12;
   const names = parseNames(sheetXml, strings, nameIdx);
+  const photoText = parseColumnText(sheetXml, strings, photoIdx);
   const anchors = parseAnchors(
     get('xl/drawings/drawing1.xml'),
     get('xl/drawings/_rels/drawing1.xml.rels')
   );
-  return { names, anchors, photoIdx };
+  return { names, anchors, photoText, photoIdx };
 }
 
 async function compress(buffer) {
@@ -207,10 +224,9 @@ async function main() {
   if (!url || !key) throw new Error('Supabase env tidak lengkap di .env.local');
   const supabase = createClient(url, key, { auth: { persistSession: false } });
 
-  const plans = [];
-  const seen = new Set();
+  const planMap = new Map();
   for (const source of SOURCES) {
-    const { names, anchors, photoIdx } = readTextEntries(source.file);
+    const { names, anchors, photoText, photoIdx } = readTextEntries(source.file);
     const byRow = new Map();
     // Gambar utama di kolom Gambar; beberapa baris hanya punya gambar di
     // kolom sebelahnya, jadi dipakai sebagai fallback per baris.
@@ -228,20 +244,29 @@ async function main() {
         byRow.set(anchor.row, { media: anchor.media, fallback: true });
       }
     }
-    for (const [anchorRow, item] of byRow) {
-      const name = names.get(anchorRow + 1);
-      if (!name) continue;
+
+    for (const [row, name] of names) {
       const keyName = normalizeKey(name);
-      if (seen.has(keyName)) continue;
-      seen.add(keyName);
-      plans.push({
+      if (!keyName) continue;
+      const inCell = byRow.get(row - 1);
+      const urlText = photoText.get(row) || '';
+      const url = !inCell && /^https?:\/\//i.test(urlText) ? urlText.trim() : '';
+      if (!inCell && !url) continue;
+      const next = {
         region: source.region,
         name: name.trim(),
-        media: item.media,
-        fallbackColumn: item.fallback,
-      });
+        media: inCell?.media || '',
+        url,
+        fallbackColumn: Boolean(inCell?.fallback),
+      };
+      const existing = planMap.get(keyName);
+      // Gambar in-cell lebih dipercaya daripada URL teks.
+      if (!existing || (!existing.media && next.media)) {
+        planMap.set(keyName, next);
+      }
     }
   }
+  const plans = [...planMap.values()];
 
   const { data: manifestFile, error: manifestReadError } = await supabase.storage
     .from('item-images')
@@ -281,17 +306,36 @@ async function main() {
   for (const source of SOURCES) {
     const regionPlans = candidates.filter((p) => p.region === source.region);
     if (regionPlans.length === 0) continue;
-    const needed = new Set(regionPlans.map((p) => p.media));
-    console.log(`Membuka ${source.region}: ${regionPlans.length} gambar...`);
-    const zip = unzipSync(new Uint8Array(readFileSync(source.file)), {
-      filter: (f) => needed.has(f.name),
-    });
+    const needed = new Set(regionPlans.map((p) => p.media).filter(Boolean));
+    console.log(`Memproses ${source.region}: ${regionPlans.length} gambar...`);
+    const zip =
+      needed.size > 0
+        ? unzipSync(new Uint8Array(readFileSync(source.file)), {
+            filter: (f) => needed.has(f.name),
+          })
+        : {};
 
     await mapLimit(regionPlans, 4, async (plan) => {
       try {
-        const raw = zip[plan.media];
-        if (!raw) throw new Error('media tidak ditemukan di zip');
-        const jpeg = await compress(Buffer.from(raw));
+        let jpeg;
+        if (plan.media) {
+          const raw = zip[plan.media];
+          if (!raw) throw new Error('media tidak ditemukan di zip');
+          jpeg = await compress(Buffer.from(raw));
+        } else if (plan.url) {
+          const res = await fetch(plan.url, {
+            redirect: 'follow',
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status} untuk ${plan.url}`);
+          const type = res.headers.get('content-type') || '';
+          if (!/^image\//i.test(type)) {
+            throw new Error(`Bukan gambar (${type || 'tanpa content-type'}): ${plan.url}`);
+          }
+          jpeg = await compress(Buffer.from(await res.arrayBuffer()));
+        } else {
+          throw new Error('sumber gambar tidak ada');
+        }
         const hash = createHash('sha1')
           .update(jpeg)
           .digest('hex')

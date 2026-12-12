@@ -67,6 +67,6 @@ sheet atau placeholder lokal.
   di-hash dari isi file sehingga unggahan baru tidak memakai URL lama.
 - Kolom `Spesifikasi` di kedua sheet ikut dibaca saat sinkronisasi katalog,
   termasuk teks multi-baris.
-- URL teks pada kolom Gambar masih dipakai sebagai hotlink; yang di-mirror
-  oleh script ini adalah gambar in-cell. Jika URL tersebut mati, unggah gambar
-  manual lewat halaman Kelola Item.
+- URL teks pada kolom Gambar ikut diunduh dan di-mirror bila respons berupa
+  gambar. Halaman produk/hotlink yang bukan gambar dilewati dan item memakai
+  placeholder lokal. URL yang gagal bisa diperbaiki dengan upload manual.
