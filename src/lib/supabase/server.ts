@@ -30,6 +30,7 @@ import {
 } from '../procurement/pr-history';
 import { encodeBranchAndRegion, parseBranchAndRegion } from '../access/app-feature';
 import { detectMasterSheetColumns } from '../master/master-sheet-columns';
+import { pickMasterPhoto } from '../master/master-photo';
 import { computeCacheSignature, isSameCacheSignature, type CacheSignature } from '@/lib/cache/signature';
 import {
   stripSuratJalanProofPayload,
@@ -4301,12 +4302,12 @@ export async function syncMasterAssetCatalogFromSheet(
 
       // Prioritas 1: Ambil foto dari Supabase Database (asset_requests), Storage manifest, atau local helper
       const rawLower = rawName.toLowerCase();
-      let photoUrl: string | null =
-        dbImages[rawName] ||
-        dbImages[rawLower] ||
-        supabaseManifest[rawName] ||
-        supabaseManifest[rawLower] ||
-        getItemImageUrl(rawName);
+      let photoUrl: string | null = pickMasterPhoto({
+        db: dbImages[rawName] || dbImages[rawLower],
+        manifest: supabaseManifest[rawName] || supabaseManifest[rawLower],
+        sheet: imgRaw,
+        local: getItemImageUrl(rawName),
+      });
 
       const customSpec =
         dbSpecs[rawName] !== undefined
