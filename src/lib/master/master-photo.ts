@@ -23,14 +23,16 @@ export function isUsableMasterPhoto(value: unknown): boolean {
  */
 export function pickMasterPhoto(sources: MasterPhotoSources): string | null {
   const db = clean(sources.db);
-  if (db) return db;
-
   const manifest = clean(sources.manifest);
-  if (manifest) return manifest;
-
   const sheet = clean(sources.sheet);
+  const local = clean(sources.local);
+
+  // Hasil upload user (URL remote) selalu menang.
+  if (isUsableMasterPhoto(db)) return db;
+  if (isUsableMasterPhoto(manifest)) return manifest;
+
+  // Gambar sheet mengalahkan path lokal lama.
   if (isUsableMasterPhoto(sheet)) return sheet;
 
-  const local = clean(sources.local);
-  return local || null;
+  return db || manifest || local || null;
 }

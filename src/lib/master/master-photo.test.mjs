@@ -23,6 +23,27 @@ test('gambar sheet dipakai sebelum placeholder lokal', () => {
   );
 });
 
+test('path lokal dari manifest tidak menutupi gambar sheet', () => {
+  assert.equal(
+    pickMasterPhoto({ manifest: '/uploads/master-assets/item_4.png', sheet: 'https://sheet/x.png' }),
+    'https://sheet/x.png'
+  );
+});
+
+test('path lokal dari DB tidak menutupi gambar sheet', () => {
+  assert.equal(
+    pickMasterPhoto({ db: '/uploads/master-assets/item_4.png', sheet: 'https://sheet/x.png' }),
+    'https://sheet/x.png'
+  );
+});
+
+test('path lokal tetap dipakai bila sheet tidak punya gambar', () => {
+  assert.equal(
+    pickMasterPhoto({ manifest: '/uploads/master-assets/item_4.png', sheet: '-' }),
+    '/uploads/master-assets/item_4.png'
+  );
+});
+
 test('kolom Gambar berisi tanda hubung diabaikan', () => {
   for (const sheet of ['-', ' - ', '—', '–']) {
     assert.equal(isUsableMasterPhoto(sheet), false, sheet);
