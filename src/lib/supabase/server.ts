@@ -4506,6 +4506,26 @@ export async function syncMasterAssetCatalogFromSheet(
     if (!options.dryRun) {
       cachedMasterCatalog = items;
       masterCatalogLastFetched = Date.now();
+
+      // Snapshot persisten agar instance/halaman baru tidak perlu menarik dua
+      // Google Sheet lagi saat cache in-memory kosong.
+      if (admin) {
+        try {
+          const snapshot = {
+            generatedAt: new Date().toISOString(),
+            items,
+          };
+          await admin.storage
+            .from('item-images')
+            .upload('master-catalog.json', Buffer.from(JSON.stringify(snapshot)), {
+              contentType: 'application/json',
+              upsert: true,
+              cacheControl: '60',
+            });
+        } catch (snapshotErr) {
+          console.warn('[Master Aset] Gagal menyimpan snapshot katalog:', snapshotErr);
+        }
+      }
     }
 
     return {
@@ -4549,14 +4569,48 @@ async function getActiveMasterAssetAdditions(): Promise<MasterAdditionDraft[]> {
   }
 }
 
+async function loadMasterCatalogSnapshot(
+  admin: ReturnType<typeof getAdminClient>
+): Promise<{ generatedAt: string; items: MasterAssetItem[] } | null> {
+  if (!admin) return null;
+  try {
+    const { data, error } = await admin.storage
+      .from('item-images')
+      .download('master-catalog.json');
+    if (error || !data) return null;
+    const parsed = JSON.parse(await data.text());
+    if (!Array.isArray(parsed?.items) || parsed.items.length < 100) return null;
+    return {
+      generatedAt: String(parsed.generatedAt || ''),
+      items: parsed.items as MasterAssetItem[],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function getMasterAssetCatalog(): Promise<MasterAssetItem[]> {
+  const admin = getAdminClient();
   let base: MasterAssetItem[];
 
   if (cachedMasterCatalog && Date.now() - masterCatalogLastFetched < 15 * 60 * 1000) {
     base = cachedMasterCatalog;
   } else {
-    await syncMasterAssetCatalogFromSheet();
-    base = cachedMasterCatalog || [];
+    const snapshot = await loadMasterCatalogSnapshot(admin);
+    if (snapshot) {
+      base = snapshot.items;
+      cachedMasterCatalog = base;
+      masterCatalogLastFetched = Date.now();
+
+      // Refresh di belakang layar bila snapshot sudah lebih dari 15 menit.
+      const generated = Date.parse(snapshot.generatedAt);
+      if (!Number.isFinite(generated) || Date.now() - generated > 15 * 60 * 1000) {
+        void syncMasterAssetCatalogFromSheet().catch(() => {});
+      }
+    } else {
+      await syncMasterAssetCatalogFromSheet();
+      base = cachedMasterCatalog || [];
+    }
   }
 
   const additions = await getActiveMasterAssetAdditions();
@@ -4583,7 +4637,6 @@ export async function getMasterAssetCatalog(): Promise<MasterAssetItem[]> {
   }
 
   // Filter item yang telah dihapus manual (tombstone)
-  const admin = getAdminClient();
   if (admin) {
     try {
       const tombstoneKeys = await loadTombstoneKeys(admin, MASTER_ASSET_TOMBSTONE_SOURCE);

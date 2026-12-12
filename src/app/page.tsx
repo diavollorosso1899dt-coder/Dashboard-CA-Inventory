@@ -4,7 +4,8 @@ import { UpcomingOpeningsCard } from '@/components/dashboard/UpcomingOpeningsCar
 import { DashboardLiveProvider } from '@/components/dashboard/DashboardLiveProvider';
 import { ExecutiveKpiCards } from '@/components/dashboard/ExecutiveKpiCards';
 import { AssetDataTable } from '@/components/tracker/AssetDataTable';
-import { getAssetRequests, getRequestOrders, getSuratJalanStatusRows } from '@/lib/supabase/server';
+import { getSuratJalanStatusRows } from '@/lib/supabase/server';
+import { getAssetsCached, getRequestOrdersCached } from '@/lib/cache/heavy-reads';
 import { RegionType } from '@/lib/supabase/types';
 import { buildBranchOpeningSummaries } from '@/lib/dashboard/branch-summaries';
 import { getDaysRemaining } from '@/lib/utils/date-formatter';
@@ -21,8 +22,8 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   const region = (rawRegion as RegionType) || 'ALL';
 
   const [assetResponse, allRos, sjRows] = await Promise.all([
-    getAssetRequests({ region, limit: 10000, fresh: true }),
-    getRequestOrders(true),
+    getAssetsCached(region),
+    getRequestOrdersCached(),
     // Hanya kolom status/region: jangan unduh items SJ yang berisi base64.
     getSuratJalanStatusRows(region),
   ]);

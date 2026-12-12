@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  getSuratJalanList, 
   getSuratJalanById,
   stripSuratJalanProofPayload,
   createSuratJalan, 
@@ -10,6 +9,7 @@ import {
   getAdminClient
 } from '@/lib/supabase/server';
 import { auditMutation } from '@/lib/audit/record-change';
+import { getSuratJalanListCached } from '@/lib/cache/heavy-reads';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const data = await getSuratJalanList(true, { allowTransferFetch: false });
+    const data = await getSuratJalanListCached();
     return NextResponse.json(
       // List tidak mengirim base64 foto/TTD; UI mengambil per dokumen saat bukti dibuka.
       { data: stripSuratJalanProofPayload(data) },

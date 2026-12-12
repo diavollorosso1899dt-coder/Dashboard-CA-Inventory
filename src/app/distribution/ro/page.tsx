@@ -1,6 +1,6 @@
 import React from 'react';
 import RoManagerView from '@/components/distribution/RoManagerView';
-import { getRequestOrders, getOutlets } from '@/lib/supabase/server';
+import { getOutletsCached, getRequestOrdersCached } from '@/lib/cache/heavy-reads';
 import { isRoFinalizedForActiveList, isStaleUnprocessedSheetRo } from '@/lib/distribution/ro-visibility';
 
 export const dynamic = 'force-dynamic';
@@ -12,8 +12,8 @@ export const metadata = {
 
 export default async function RoPage() {
   const [orders, outlets] = await Promise.all([
-    getRequestOrders(true),
-    getOutlets(),
+    getRequestOrdersCached(),
+    getOutletsCached(),
   ]);
 
   // RO yang itemnya sudah dialokasikan (Ready Stock / PR) tetap tampil.

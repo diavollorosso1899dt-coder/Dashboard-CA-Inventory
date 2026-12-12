@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRequestOrders, createRequestOrder, updateRequestOrder, deleteRequestOrder, getAdminClient } from '@/lib/supabase/server';
+import { createRequestOrder, updateRequestOrder, deleteRequestOrder, getAdminClient } from '@/lib/supabase/server';
+import { getRequestOrdersCached } from '@/lib/cache/heavy-reads';
 import { sortOrdersNewestFirst } from '@/lib/utils/ro-sorter';
 import { isRoFinalizedForActiveList, isStaleUnprocessedSheetRo } from '@/lib/distribution/ro-visibility';
 import { auditMutation } from '@/lib/audit/record-change';
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
     const activeOnly = req.nextUrl.searchParams.get('active') === 'true';
     // Selalu baca DB terbaru: endpoint ini dipakai polling UI, jadi cache
     // instance lain bisa menampilkan status lama setelah user mengubahnya.
-    let data = await getRequestOrders(true);
+    let data = await getRequestOrdersCached();
     if (activeOnly) {
       // RO yang sudah dialokasikan ke Ready Stock / PR tetap tampil di
       // Kelola RO. Hanya RO final (selesai/dibatalkan) dan RO sheet yang sudah

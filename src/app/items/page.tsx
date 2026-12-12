@@ -1,5 +1,5 @@
 import React from 'react';
-import { getMasterAssetCatalog } from '@/lib/supabase/server';
+import { getMasterAssetCatalogCached } from '@/lib/cache/heavy-reads';
 import ItemMasterView from '@/components/items/ItemMasterView';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,7 @@ export const metadata = {
 };
 
 export default async function ItemsPage() {
-  const catalog = await getMasterAssetCatalog();
+  const catalog = await getMasterAssetCatalogCached();
 
   return <ItemMasterView initialItems={catalog} />;
 }
