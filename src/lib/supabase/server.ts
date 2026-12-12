@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { 
   AssetRequest, 
   DashboardMetrics, 
@@ -4515,13 +4516,17 @@ export async function syncMasterAssetCatalogFromSheet(
             generatedAt: new Date().toISOString(),
             items,
           };
-          await admin.storage
+          const body = gzipSync(Buffer.from(JSON.stringify(snapshot)));
+          const { error: snapshotError } = await admin.storage
             .from('item-images')
-            .upload('master-catalog.json', Buffer.from(JSON.stringify(snapshot)), {
-              contentType: 'application/json',
+            .upload('master-catalog.json.gz', body, {
+              contentType: 'application/gzip',
               upsert: true,
               cacheControl: '60',
             });
+          if (snapshotError) {
+            console.warn('[Master Aset] Gagal menyimpan snapshot katalog:', snapshotError.message);
+          }
         } catch (snapshotErr) {
           console.warn('[Master Aset] Gagal menyimpan snapshot katalog:', snapshotErr);
         }
@@ -4574,11 +4579,23 @@ async function loadMasterCatalogSnapshot(
 ): Promise<{ generatedAt: string; items: MasterAssetItem[] } | null> {
   if (!admin) return null;
   try {
-    const { data, error } = await admin.storage
+    let parsed: any = null;
+
+    const gz = await admin.storage
       .from('item-images')
-      .download('master-catalog.json');
-    if (error || !data) return null;
-    const parsed = JSON.parse(await data.text());
+      .download('master-catalog.json.gz');
+    if (!gz.error && gz.data) {
+      parsed = JSON.parse(gunzipSync(Buffer.from(await gz.data.arrayBuffer())).toString('utf8'));
+    } else {
+      // Kompatibilitas snapshot lama (sebelum gzip).
+      const plain = await admin.storage
+        .from('item-images')
+        .download('master-catalog.json');
+      if (!plain.error && plain.data) {
+        parsed = JSON.parse(await plain.data.text());
+      }
+    }
+
     if (!Array.isArray(parsed?.items) || parsed.items.length < 100) return null;
     return {
       generatedAt: String(parsed.generatedAt || ''),

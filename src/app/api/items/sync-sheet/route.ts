@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isSyncRequestAllowed, SYNC_BLOCKED_MESSAGE } from '@/lib/auth/sync-guard';
 import { runSync, SYNC_SOURCES, SupabaseSyncStore } from '@/lib/sync-engine';
-import { getMasterAssetCatalog } from '@/lib/supabase/server';
+import { getMasterAssetCatalogCached } from '@/lib/cache/heavy-reads';
 import { auditMutation } from '@/lib/audit/record-change';
 
 export const dynamic = 'force-dynamic';
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
 
 export async function GET() {
   try {
-    const data = await getMasterAssetCatalog();
+    const data = await getMasterAssetCatalogCached();
     return NextResponse.json({ success: true, count: data.length, data });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
