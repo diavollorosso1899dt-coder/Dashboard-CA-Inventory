@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminClient, updateCachedMasterItem } from '@/lib/supabase/server';
 import { setItemImageOverride } from '@/lib/assetImageHelper';
 import { auditMutation } from '@/lib/audit/record-change';
+import { setManifestUrl } from '@/lib/master/manifest';
 import fs from 'fs';
 import path from 'path';
 
@@ -81,12 +82,20 @@ export async function POST(req: NextRequest) {
     // 2. Simpan atau perbarui manifest di Supabase Storage
     try {
       let manifest: Record<string, string> = {};
-      const { data: manifestBlob } = await admin.storage.from('item-images').download('manifest.json');
+      const { data: manifestBlob, error: manifestReadError } = await admin.storage
+        .from('item-images')
+        .download('manifest.json');
+      if (
+        manifestReadError &&
+        !/not found|does not exist|404/i.test(manifestReadError.message || '')
+      ) {
+        throw new Error(`Gagal membaca manifest: ${manifestReadError.message}`);
+      }
       if (manifestBlob) {
         const manifestText = await manifestBlob.text();
         manifest = JSON.parse(manifestText);
       }
-      manifest[itemName] = publicUrl;
+      setManifestUrl(manifest, itemName, publicUrl);
       await admin.storage
         .from('item-images')
         .upload('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2)), {

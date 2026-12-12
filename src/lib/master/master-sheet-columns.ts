@@ -38,6 +38,7 @@ export function detectMasterSheetColumns(header: string[]): MasterSheetColumns {
   ]);
   if (nameIdx < 0) return { ...LEGACY };
 
+  const legacyLayout = nameIdx === 7;
   const unitIdx = findIndex(header, [/^satuan$/i, /^unit$/i]);
   // "Akun" lebih tepat sebagai klasifikasi aset daripada "Kategori Area".
   const classificationIdx =
@@ -47,12 +48,18 @@ export function detectMasterSheetColumns(header: string[]): MasterSheetColumns {
   const photoIdx = findIndex(header, [/^gambar$/i, /foto/i]);
   const specIdx = findIndex(header, [/spesifikasi/i, /spek/i]);
 
+  // Layout baru punya kolom No di depan; offset lama tidak boleh dipakai
+  // sebagian, karena akan membaca nama item sebagai satuan/klasifikasi.
   return {
     nameIdx,
-    unitIdx: unitIdx >= 0 ? unitIdx : LEGACY.unitIdx,
+    unitIdx: unitIdx >= 0 ? unitIdx : legacyLayout ? LEGACY.unitIdx : -1,
     classificationIdx:
-      classificationIdx >= 0 ? classificationIdx : LEGACY.classificationIdx,
-    photoIdx: photoIdx >= 0 ? photoIdx : LEGACY.photoIdx,
+      classificationIdx >= 0
+        ? classificationIdx
+        : legacyLayout
+          ? LEGACY.classificationIdx
+          : -1,
+    photoIdx: photoIdx >= 0 ? photoIdx : legacyLayout ? LEGACY.photoIdx : -1,
     specIdx,
     detected: true,
   };

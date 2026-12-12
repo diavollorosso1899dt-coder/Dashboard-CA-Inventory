@@ -29,6 +29,14 @@ const SOURCES = [
   { region: 'JABO', file: process.env.TEMP + '\\opencode\\master-jabo.xlsx' },
 ];
 
+function normalizeKey(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function isRemoteUrl(value) {
+  return typeof value === 'string' && /^https?:\/\//i.test(value.trim());
+}
+
 function loadEnv() {
   const text = readFileSync('.env.local', 'utf8');
   const env = {};
@@ -62,11 +70,35 @@ function sharedStrings(xml) {
   return list;
 }
 
-function parseNames(sheetXml, strings) {
+function columnLetter(index) {
+  let n = index + 1;
+  let letters = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    n = Math.floor((n - 1) / 26);
+  }
+  return letters;
+}
+
+function parseHeaderValues(sheetXml, strings) {
+  const firstRow = sheetXml.match(/<row r="1"[^>]*>([\s\S]*?)<\/row>/);
+  if (!firstRow) return [];
+  const header = [];
+  for (const cell of firstRow[1].matchAll(/<c r="([A-Z]+)1"[^>]*>([\s\S]*?)<\/c>/g)) {
+    const col = [...cell[1]].reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+    const shared = cell[2].match(/<v>(\d+)<\/v>/);
+    if (shared) header[col] = (strings[Number(shared[1])] || '').trim();
+  }
+  return header;
+}
+
+function parseNames(sheetXml, strings, nameIdx = 8) {
   const byRow = new Map();
+  const letter = columnLetter(nameIdx);
   for (const rm of sheetXml.matchAll(/<row r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)) {
     const row = Number(rm[1]);
-    const cell = rm[2].match(new RegExp(`<c r="I${row}"[^>]*>([\\s\\S]*?)</c>`));
+    const cell = rm[2].match(new RegExp(`<c r="${letter}${row}"[^>]*>([\\s\\S]*?)</c>`));
     if (!cell) continue;
     const shared = cell[1].match(/<v>(\d+)<\/v>/);
     let name = '';
@@ -119,23 +151,34 @@ function readTextEntries(file) {
       f.name === 'xl/drawings/_rels/drawing1.xml.rels',
   });
   const get = (n) => strFromU8(zip[n] || new Uint8Array());
-  const names = parseNames(get('xl/worksheets/sheet1.xml'), sharedStrings(get('xl/sharedStrings.xml')));
+  const strings = sharedStrings(get('xl/sharedStrings.xml'));
+  const sheetXml = get('xl/worksheets/sheet1.xml');
+  const header = parseHeaderValues(sheetXml, strings);
+  const detectedNameIdx = header.findIndex((h) =>
+    /gabungan perlengkapan|nama barang|nama item/i.test(String(h || ''))
+  );
+  const detectedPhotoIdx = header.findIndex((h) => /^gambar$/i.test(String(h || '').trim()));
+  const nameIdx = detectedNameIdx >= 0 ? detectedNameIdx : 8;
+  const photoIdx = detectedPhotoIdx >= 0 ? detectedPhotoIdx : 12;
+  const names = parseNames(sheetXml, strings, nameIdx);
   const anchors = parseAnchors(
     get('xl/drawings/drawing1.xml'),
     get('xl/drawings/_rels/drawing1.xml.rels')
-  ).filter((a) => a.col === 12);
-  return { names, anchors };
+  );
+  return { names, anchors, photoIdx };
 }
 
 async function compress(buffer) {
   let out = await sharp(buffer)
     .rotate()
+    .flatten({ background: '#ffffff' })
     .resize({ width: 760, height: 760, fit: 'inside', withoutEnlargement: true })
     .jpeg({ quality: 75, mozjpeg: true })
     .toBuffer();
   if (out.length > 100 * 1024) {
     out = await sharp(buffer)
       .rotate()
+      .flatten({ background: '#ffffff' })
       .resize({ width: 560, height: 560, fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 62, mozjpeg: true })
       .toBuffer();
@@ -167,35 +210,69 @@ async function main() {
   const plans = [];
   const seen = new Set();
   for (const source of SOURCES) {
-    const { names, anchors } = readTextEntries(source.file);
+    const { names, anchors, photoIdx } = readTextEntries(source.file);
+    const byRow = new Map();
+    // Gambar utama di kolom Gambar; beberapa baris hanya punya gambar di
+    // kolom sebelahnya, jadi dipakai sebagai fallback per baris.
     for (const anchor of anchors) {
-      const name = names.get(anchor.row + 1);
+      if (anchor.col === photoIdx && !byRow.has(anchor.row)) {
+        byRow.set(anchor.row, { media: anchor.media, fallback: false });
+      }
+    }
+    for (const anchor of anchors) {
+      if (
+        anchor.col > photoIdx &&
+        anchor.col <= photoIdx + 3 &&
+        !byRow.has(anchor.row)
+      ) {
+        byRow.set(anchor.row, { media: anchor.media, fallback: true });
+      }
+    }
+    for (const [anchorRow, item] of byRow) {
+      const name = names.get(anchorRow + 1);
       if (!name) continue;
-      const keyName = name.trim().toLowerCase();
+      const keyName = normalizeKey(name);
       if (seen.has(keyName)) continue;
       seen.add(keyName);
-      plans.push({ region: source.region, name: name.trim(), media: anchor.media });
+      plans.push({
+        region: source.region,
+        name: name.trim(),
+        media: item.media,
+        fallbackColumn: item.fallback,
+      });
     }
   }
 
-  const { data: manifestFile } = await supabase.storage.from('item-images').download('manifest.json');
+  const { data: manifestFile, error: manifestReadError } = await supabase.storage
+    .from('item-images')
+    .download('manifest.json');
+  if (manifestReadError && !/not found|does not exist|404/i.test(manifestReadError.message || '')) {
+    throw new Error(`Gagal membaca manifest; impor dibatalkan: ${manifestReadError.message}`);
+  }
   let manifest = {};
   if (manifestFile) {
     try {
       manifest = JSON.parse(await manifestFile.text());
-    } catch {
-      manifest = {};
+    } catch (err) {
+      throw new Error(`Manifest tidak valid; impor dibatalkan: ${err?.message || err}`);
     }
   }
 
   let candidates = plans.filter((p) => !MATCH || p.name.toLowerCase().includes(MATCH));
-  if (!FORCE) candidates = candidates.filter((p) => !manifest[p.name.toLowerCase()]);
+  if (!FORCE) {
+    candidates = candidates.filter((p) => !isRemoteUrl(manifest[normalizeKey(p.name)]));
+  }
   if (LIMIT > 0) candidates = candidates.slice(0, LIMIT);
 
   console.log(
     `Total ${plans.length} item bergambar; diproses ${candidates.length}` +
       `${MATCH ? ` (filter: ${MATCH})` : ''}${FORCE ? ' [force]' : ''}.`
   );
+
+  if (candidates.length === 0) {
+    console.log('Tidak ada kandidat baru; manifest tidak diubah.');
+    return;
+  }
 
   const report = [];
   let uploaded = 0;
@@ -216,7 +293,7 @@ async function main() {
         if (!raw) throw new Error('media tidak ditemukan di zip');
         const jpeg = await compress(Buffer.from(raw));
         const hash = createHash('sha1')
-          .update(`${plan.name}|${plan.media}|${jpeg.length}`)
+          .update(jpeg)
           .digest('hex')
           .slice(0, 10);
         const path = `master-sheet/${plan.region.toLowerCase()}/${hash}.jpg`;
@@ -229,7 +306,7 @@ async function main() {
           });
         if (error) throw error;
         const publicUrl = supabase.storage.from('item-images').getPublicUrl(path).data.publicUrl;
-        manifest[plan.name.toLowerCase()] = publicUrl;
+        manifest[normalizeKey(plan.name)] = publicUrl;
         report.push({ ...plan, path, publicUrl, bytes: jpeg.length });
         uploaded += 1;
         if (uploaded % 25 === 0) console.log(`  upload ${uploaded}/${candidates.length}...`);

@@ -5,13 +5,13 @@ import { detectMasterSheetColumns } from './master-sheet-columns.ts';
 const KALBAR_HEADER = [
   'Outlet', 'Bulan', 'Golongan Item', 'Kategori Permintaan', 'Status Item',
   'Barang siang antar', '', 'No', 'Gabungan Perlengkapan dan Aset',
-  'Kategori Area', 'Satuan', 'Akun', 'Gambar', 'lenan', 'gambar yg pernah di beli',
+  'Kategori Area', 'Satuan', 'Akun', 'Gambar', 'Spesifikasi', 'gambar yg pernah di beli',
 ];
 
 const JABO_HEADER = [
   'Outlet', 'Bulan', 'Golongan Item', 'Kategori Permintaan', 'Status Item',
   'Barang siang antar', '', 'No', 'Gabungan Perlengkapan dan Aset',
-  'Kategori Area', 'Satuan', 'Akun', 'Gambar',
+  'Kategori Area', 'Satuan', 'Akun', 'Gambar', 'Spesifikasi',
 ];
 
 const LEGACY_HEADER = [
@@ -26,7 +26,7 @@ test('sheet Kalbar memetakan nama, satuan, akun, dan gambar dengan benar', () =>
     unitIdx: 10,
     classificationIdx: 11,
     photoIdx: 12,
-    specIdx: -1,
+    specIdx: 13,
     detected: true,
   });
 });
@@ -37,6 +37,7 @@ test('sheet Jabo memakai kolom yang sama tanpa kolom spesifikasi sheet', () => {
   assert.equal(cols.unitIdx, 10);
   assert.equal(cols.classificationIdx, 11);
   assert.equal(cols.photoIdx, 12);
+  assert.equal(cols.specIdx, 13);
 });
 
 test('kolom Akun dipilih sebagai klasifikasi, bukan Kategori Area', () => {
@@ -50,6 +51,20 @@ test('layout master lama tetap memakai indeks 7/8/9/10/11', () => {
     classificationIdx: 9,
     photoIdx: 10,
     specIdx: 11,
+    detected: true,
+  });
+});
+
+test('layout baru tanpa header satuan/akun/gambar tidak memakai offset lama', () => {
+  const header = [
+    'Outlet', '', '', '', '', '', '', 'No', 'Gabungan Perlengkapan dan Aset',
+  ];
+  assert.deepEqual(detectMasterSheetColumns(header), {
+    nameIdx: 8,
+    unitIdx: -1,
+    classificationIdx: -1,
+    photoIdx: -1,
+    specIdx: -1,
     detected: true,
   });
 });

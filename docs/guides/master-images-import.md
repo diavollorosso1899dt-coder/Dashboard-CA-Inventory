@@ -56,5 +56,17 @@ sheet atau placeholder lokal.
 - Gambar lama di Storage tidak dihapus otomatis.
 - Nama item dipakai sebagai kunci; perubahan nama di sheet memerlukan impor
   ulang agar manifest ikut berubah.
-- Item yang tidak punya gambar di sheet tetap memakai gambar DB/manifest lain
-  atau placeholder unik.
+- Item yang tidak punya gambar in-cell tetap memakai gambar DB/manifest lain,
+  URL pada kolom Gambar, atau placeholder unik.
+- Gambar yang posisinya hanya ada di kolom sebelah kolom Gambar dipakai sebagai
+  fallback per baris.
+- Jika `manifest.json` gagal dibaca (selain 404), impor dibatalkan agar manifest
+  lama tidak tertimpa. Impor juga tidak menulis manifest bila tidak ada
+  kandidat baru.
+- Konten gambar berubah tetapi nama tetap: jalankan dengan `--force`; path
+  di-hash dari isi file sehingga unggahan baru tidak memakai URL lama.
+- Kolom `Spesifikasi` di kedua sheet ikut dibaca saat sinkronisasi katalog,
+  termasuk teks multi-baris.
+- URL teks pada kolom Gambar masih dipakai sebagai hotlink; yang di-mirror
+  oleh script ini adalah gambar in-cell. Jika URL tersebut mati, unggah gambar
+  manual lewat halaman Kelola Item.

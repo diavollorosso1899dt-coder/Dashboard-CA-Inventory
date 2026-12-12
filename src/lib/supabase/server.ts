@@ -33,6 +33,7 @@ import { detectMasterSheetColumns } from '../master/master-sheet-columns';
 import { pickMasterPhoto } from '../master/master-photo';
 import { parseCsvRecords } from '../master/master-csv';
 import { pickMasterSpecification } from '../master/master-spec';
+import { normalizeMasterItemKey } from '../master/manifest';
 import { computeCacheSignature, isSameCacheSignature, type CacheSignature } from '@/lib/cache/signature';
 import {
   stripSuratJalanProofPayload,
@@ -4190,6 +4191,7 @@ export async function syncMasterAssetCatalogFromSheet(
       record: string[];
       map: ReturnType<typeof detectMasterSheetColumns>;
     }> = [];
+    let usableSheets = 0;
 
     // Master Aset terdiri dari sheet Kalbar dan Jabo. Kolom dideteksi dari
     // header masing-masing sheet agar perubahan layout tidak menggeser nama item.
@@ -4205,8 +4207,16 @@ export async function syncMasterAssetCatalogFromSheet(
         }
         const csvText = await response.text();
         const records = parseCsvRecords(csvText);
-        if (records.length === 0) continue;
+        if (records.length < 10) {
+          console.warn('[Master Aset] Sheet terlalu pendek / bukan CSV valid:', sheetUrl);
+          continue;
+        }
         const map = detectMasterSheetColumns(records[0] || []);
+        if (!map.detected || map.nameIdx < 0) {
+          console.warn('[Master Aset] Header sheet tidak dikenali:', sheetUrl);
+          continue;
+        }
+        usableSheets += 1;
         for (let i = 1; i < records.length; i += 1) {
           const record = records[i];
           if (!record.some((value) => String(value || '').trim())) continue;
@@ -4215,6 +4225,12 @@ export async function syncMasterAssetCatalogFromSheet(
       } catch (sheetErr: any) {
         console.warn('[Master Aset] Gagal membaca sheet:', sheetErr?.message || sheetErr);
       }
+    }
+
+    // Jangan menimpa cache katalog dengan data RO/DB saja saat kedua sheet
+    // gagal dibaca (mis. Google mengembalikan HTML/rate limit).
+    if (usableSheets === 0) {
+      throw new Error('Semua sheet Master Aset gagal dibaca; katalog lama dipertahankan.');
     }
 
     // Muat foto dan spesifikasi langsung dari tabel Database Supabase (asset_requests) & Storage
@@ -4272,7 +4288,7 @@ export async function syncMasterAssetCatalogFromSheet(
 
       // Guard layout lama (nomor urut "1" masuk ke nama barang).
       if (
-        !map.detected &&
+        map.nameIdx === 7 &&
         rawName &&
         /^\d+$/.test(rawName) &&
         cols[9] &&
@@ -4284,8 +4300,8 @@ export async function syncMasterAssetCatalogFromSheet(
       }
 
       if (!rawName) continue;
-      // Pada layout baru, kolom No berisi angka; jangan dijadikan nama item.
-      if (map.detected && /^\d+([.,]\d+)?$/.test(rawName)) continue;
+      // Kolom No berisi angka; jangan dijadikan nama item.
+      if (/^\d+([.,]\d+)?$/.test(rawName)) continue;
       const akunLower = akun.toLowerCase();
       if (akunLower === 'perlengkapan tetap') akun = 'Perlengkapan Tetap';
       else if (akunLower === 'peralatan') akun = 'Peralatan';
@@ -4303,9 +4319,13 @@ export async function syncMasterAssetCatalogFromSheet(
 
       // Prioritas 1: Ambil foto dari Supabase Database (asset_requests), Storage manifest, atau local helper
       const rawLower = rawName.toLowerCase();
+      const manifestKey = normalizeMasterItemKey(rawName);
       let photoUrl: string | null = pickMasterPhoto({
-        db: dbImages[rawName] || dbImages[rawLower],
-        manifest: supabaseManifest[rawName] || supabaseManifest[rawLower],
+        db: dbImages[rawName] || dbImages[rawLower] || dbImages[manifestKey],
+        manifest:
+          supabaseManifest[rawName] ||
+          supabaseManifest[rawLower] ||
+          supabaseManifest[manifestKey],
         sheet: imgRaw,
         local: getItemImageUrl(rawName),
       });
@@ -4317,8 +4337,10 @@ export async function syncMasterAssetCatalogFromSheet(
       const dbSpec =
         dbSpecs[rawName] ??
         dbSpecs[rawLower] ??
+        dbSpecs[manifestKey] ??
         supabaseSpecs[rawName] ??
         supabaseSpecs[rawLower] ??
+        supabaseSpecs[manifestKey] ??
         '';
       const localSpec = getItemSpecification(rawName) || '';
       let specification = pickMasterSpecification({
