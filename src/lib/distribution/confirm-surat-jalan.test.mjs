@@ -192,3 +192,65 @@ test('RO eksplisit tidak menutup item PR_VENDOR yang belum dikirim', () => {
   assert.equal(updates[0].updates.current_stage, 'ASET_SAMPAI');
 });
 
+test('RO stub tanpa item tidak menghasilkan patch kosong saat RO disebut eksplisit', () => {
+  const requestOrders = [
+    {
+      id: 'ro-stub',
+      ro_number: 'RO-STUB',
+      branch_name: 'Outlet Sama',
+      status: 'PENDING',
+      current_stage: 'REQUEST_ORDER',
+      items: [],
+    },
+  ];
+
+  const updates = applyConfirmedItemsToRequestOrders(
+    requestOrders,
+    [{ id: 'ti-x', item_name: 'Meja', quantity: 1, received_quantity: 1 }],
+    'Outlet Sama',
+    { receivedDate: '2026-10-30', receiverName: 'PIC', roNumbers: ['RO-STUB'] }
+  );
+
+  assert.deepEqual(updates, []);
+});
+
+test('fallback per outlet melewati RO stub dan tetap menutup RO yang punya item', () => {
+  const requestOrders = [
+    {
+      id: 'ro-stub',
+      ro_number: 'RO-STUB',
+      branch_name: 'Outlet Sama',
+      status: 'PENDING',
+      current_stage: 'REQUEST_ORDER',
+      items: [],
+    },
+    {
+      id: 'ro-aktif',
+      ro_number: 'RO-AKTIF',
+      branch_name: 'Outlet Sama',
+      status: 'APPROVED',
+      current_stage: 'READY_STOCK',
+      items: [
+        {
+          id: 'i-1',
+          item_name: 'Meja',
+          quantity_ordered: 2,
+          quantity_fulfilled: 0,
+          stock_source: 'GUDANG_SCGA',
+        },
+      ],
+    },
+  ];
+
+  const updates = applyConfirmedItemsToRequestOrders(
+    requestOrders,
+    [{ id: 'ti-1', item_name: 'Meja', quantity: 2, received_quantity: 2 }],
+    'Outlet Sama',
+    { receivedDate: '2026-10-30', receiverName: 'PIC' }
+  );
+
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].id, 'ro-aktif');
+  assert.equal(updates[0].updates.items[0].quantity_fulfilled, 2);
+});
+

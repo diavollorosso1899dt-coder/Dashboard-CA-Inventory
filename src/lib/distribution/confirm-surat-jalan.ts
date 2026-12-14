@@ -304,6 +304,9 @@ export function applyConfirmedItemsToRequestOrders(
 
     for (const ro of requestOrders || []) {
       if (!ro || ro.status === 'REJECTED') continue;
+      // RO tanpa item (mis. stub proyeksi distribusi) tidak punya baris yang
+      // bisa dicocokkan. Jangan buat patch kosong yang bisa menghapus item RO.
+      if (!Array.isArray(ro.items) || ro.items.length === 0) continue;
       const roIdLower = (ro.id || '').toLowerCase().trim();
       const roNumLower = (ro.ro_number || '').toLowerCase().trim();
 
@@ -357,6 +360,9 @@ export function applyConfirmedItemsToRequestOrders(
     for (const ro of requestOrders || []) {
       if (!ro || ro.status === 'REJECTED') continue;
       if (!destLower || (ro.branch_name || '').toLowerCase().trim() !== destLower) continue;
+      // Stub RO tanpa item tidak boleh membuat patch kosong (lihat catatan di
+      // pencocokan berdasarkan referensi di atas).
+      if (!Array.isArray(ro.items) || ro.items.length === 0) continue;
 
       const entry = getOrInitRoEntry(ro);
       const candidate = findMatchingIndices(entry, itName, assetId).find((idx) => {
@@ -379,6 +385,9 @@ export function applyConfirmedItemsToRequestOrders(
   if (explicitRoRefs.size > 0) {
     for (const ro of requestOrders || []) {
       if (!ro || ro.status === 'REJECTED') continue;
+      // RO tanpa item (mis. stub proyeksi distribusi) tidak punya baris yang
+      // bisa dicocokkan. Jangan buat patch kosong yang bisa menghapus item RO.
+      if (!Array.isArray(ro.items) || ro.items.length === 0) continue;
       const roIdLower = (ro.id || '').toLowerCase().trim();
       const roNumLower = (ro.ro_number || '').toLowerCase().trim();
       if (!explicitRoRefs.has(roNumLower) && !explicitRoRefs.has(roIdLower)) continue;
