@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createRequestOrder, updateRequestOrder, deleteRequestOrder, getAdminClient } from '@/lib/supabase/server';
-import { getRequestOrdersCached, invalidateHeavyReads } from '@/lib/cache/heavy-reads';
+import {
+  getRequestOrdersCached,
+  getRequestOrdersForDistributionCached,
+  invalidateHeavyReads,
+} from '@/lib/cache/heavy-reads';
 import { sortOrdersNewestFirst } from '@/lib/utils/ro-sorter';
 import { isRoFinalizedForActiveList, isStaleUnprocessedSheetRo } from '@/lib/distribution/ro-visibility';
 import { auditMutation } from '@/lib/audit/record-change';
@@ -34,9 +38,13 @@ async function getRoSnapshot(idOrNumber: string): Promise<any | null> {
 export async function GET(req: NextRequest) {
   try {
     const activeOnly = req.nextUrl.searchParams.get('active') === 'true';
-    // Selalu baca DB terbaru: endpoint ini dipakai polling UI, jadi cache
-    // instance lain bisa menampilkan status lama setelah user mengubahnya.
-    let data = await getRequestOrdersCached();
+    const view = req.nextUrl.searchParams.get('view');
+    // `view=distribution` hanya mengirim RO yang masih relevan untuk antrean
+    // distribusi, sehingga polling halaman transfer tidak mengunduh seluruh
+    // riwayat RO. Default tetap lengkap untuk halaman Kelola RO.
+    let data = view === 'distribution'
+      ? await getRequestOrdersForDistributionCached()
+      : await getRequestOrdersCached();
     if (activeOnly) {
       // RO yang sudah dialokasikan ke Ready Stock / PR tetap tampil di
       // Kelola RO. Hanya RO final (selesai/dibatalkan) dan RO sheet yang sudah

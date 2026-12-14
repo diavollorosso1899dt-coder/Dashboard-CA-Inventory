@@ -345,7 +345,7 @@ export function TransferAssetView({
     let isMounted = true;
     const fetchLatestRo = async () => {
       try {
-        const res = await fetch('/api/distribution/ro');
+        const res = await fetch('/api/distribution/ro?view=distribution');
         if (res.ok) {
           const json = await res.json();
           if (json.data && Array.isArray(json.data) && isMounted) {

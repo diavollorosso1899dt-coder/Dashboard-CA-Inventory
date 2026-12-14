@@ -3,8 +3,9 @@ import {
   getAssetsCached,
   getAssetTransfersCached,
   getOutletsCached,
-  getRequestOrdersCached,
+  getRequestOrdersForDistributionCached,
 } from '@/lib/cache/heavy-reads';
+import { stripTransferProofPayload } from '@/lib/supabase/server';
 import { ArrowRightLeft } from 'lucide-react';
 import { TransferAssetView } from '@/components/monitoring/TransferAssetView';
 
@@ -15,7 +16,7 @@ export default async function TransferAssetPage() {
     getAssetTransfersCached(),
     getOutletsCached(),
     getAssetsCached('ALL'),
-    getRequestOrdersCached(),
+    getRequestOrdersForDistributionCached(),
   ]);
 
   return (
@@ -34,7 +35,7 @@ export default async function TransferAssetPage() {
       </div>
 
       <TransferAssetView
-        initialTransfers={transfers}
+        initialTransfers={stripTransferProofPayload(transfers)}
         outlets={outlets}
         initialAssets={assetsRes.data}
         initialRequestOrders={requestOrders}

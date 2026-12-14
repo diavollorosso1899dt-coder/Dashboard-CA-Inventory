@@ -4,7 +4,7 @@ import {
   getAssetTransfersLiteCached,
   getBranchOpeningSummariesCached,
   getDashboardMetricsCached,
-  getRequestOrdersCached,
+  getRequestOrdersForSlaCached,
 } from '@/lib/cache/heavy-reads';
 import { RegionType } from '@/lib/supabase/types';
 import InteractiveSlaDashboard from '@/components/sla/InteractiveSlaDashboard';
@@ -27,7 +27,7 @@ export default async function SlaAnalyticsPage({ searchParams }: PageProps) {
   const [metrics, assetResponse, roOrders, branchSummaries, transfers] = await Promise.all([
     getDashboardMetricsCached(region),
     getAssetsCached(region),
-    getRequestOrdersCached(),
+    getRequestOrdersForSlaCached(),
     getBranchOpeningSummariesCached(region),
     getAssetTransfersLiteCached(),
   ]);

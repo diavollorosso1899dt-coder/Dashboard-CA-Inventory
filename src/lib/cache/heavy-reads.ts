@@ -11,6 +11,10 @@ import {
   getRequestOrders,
   getSuratJalanList,
 } from '@/lib/supabase/server';
+import {
+  projectRequestOrdersForDistribution,
+  projectRequestOrdersForSla,
+} from '@/lib/distribution/ro-projections';
 
 /**
  * Cache bersama (Next Data Cache) untuk data berat.
@@ -33,6 +37,23 @@ export function invalidateHeavyReads() {
 export const getRequestOrdersCached = unstable_cache(
   async () => getRequestOrders(true),
   ['heavy:request-orders:v1'],
+  { revalidate: 20, tags: [HEAVY_READS_TAG] }
+);
+
+/**
+ * RO untuk antrean distribusi: hanya RO yang masih relevan yang membawa item
+ * penuh, sisanya stub ringkas. Memotong ±60% payload halaman transfer.
+ */
+export const getRequestOrdersForDistributionCached = unstable_cache(
+  async () => projectRequestOrdersForDistribution(await getRequestOrders(true)),
+  ['heavy:request-orders-distribution:v1'],
+  { revalidate: 20, tags: [HEAVY_READS_TAG] }
+);
+
+/** RO untuk dashboard SLA: field yang tidak ditampilkan dibuang. */
+export const getRequestOrdersForSlaCached = unstable_cache(
+  async () => projectRequestOrdersForSla(await getRequestOrders(true)),
+  ['heavy:request-orders-sla:v1'],
   { revalidate: 20, tags: [HEAVY_READS_TAG] }
 );
 
