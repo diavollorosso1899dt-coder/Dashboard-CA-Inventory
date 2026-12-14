@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteMasterAssetItem } from '@/lib/supabase/server';
+import { invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,7 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await deleteMasterAssetItem(itemName);
+    if (result?.success) invalidateHeavyReads();
     return NextResponse.json(result);
   } catch (err: any) {
     console.error('[API deleteMasterAssetItem error]:', err);

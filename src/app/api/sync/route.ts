@@ -3,6 +3,7 @@ import { isSyncRequestAllowed, SYNC_BLOCKED_MESSAGE } from '@/lib/auth/sync-guar
 import { resolveActor } from '@/lib/auth/actor';
 import { runSync, SYNC_SOURCES, SupabaseSyncStore } from '@/lib/sync-engine';
 import { parseSyncRequest } from '@/lib/sync-engine/request';
+import { invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -44,6 +45,7 @@ async function handle(req: NextRequest) {
     );
 
     const status = result.reason === 'locked' ? 409 : result.success ? 200 : 500;
+    if (result.success) invalidateHeavyReads();
     return NextResponse.json(result, { status });
   } catch (error: any) {
     return NextResponse.json(

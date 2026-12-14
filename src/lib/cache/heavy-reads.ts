@@ -1,4 +1,4 @@
-import { unstable_cache } from 'next/cache';
+import { unstable_cache, revalidateTag } from 'next/cache';
 import type { RegionType } from '@/lib/supabase/types';
 import {
   calculateDashboardMetrics,
@@ -20,47 +20,57 @@ import {
  * perubahan user tetap terlihat cepat, tetapi navigasi tidak memicu full fetch
  * berulang.
  */
+export const HEAVY_READS_TAG = 'heavy-reads';
+
+/**
+ * Panggil setelah operasi tulis (RO, transfer, surat jalan, katalog) agar
+ * daftar langsung segar dan tidak menunggu TTL habis.
+ */
+export function invalidateHeavyReads() {
+  revalidateTag(HEAVY_READS_TAG);
+}
+
 export const getRequestOrdersCached = unstable_cache(
   async () => getRequestOrders(true),
   ['heavy:request-orders:v1'],
-  { revalidate: 20 }
+  { revalidate: 20, tags: [HEAVY_READS_TAG] }
 );
 
 export const getAssetTransfersCached = unstable_cache(
   async () => getAssetTransfers(true),
   ['heavy:asset-transfers:v1'],
-  { revalidate: 20 }
+  { revalidate: 20, tags: [HEAVY_READS_TAG] }
 );
 
 export const getAssetTransfersLiteCached = unstable_cache(
   async () => getAssetTransfersLite(true),
   ['heavy:asset-transfers-lite:v1'],
-  { revalidate: 20 }
+  { revalidate: 20, tags: [HEAVY_READS_TAG] }
 );
 
 export const getSuratJalanListCached = unstable_cache(
   async () => getSuratJalanList(true, { allowTransferFetch: false }),
   ['heavy:surat-jalan:v1'],
-  { revalidate: 20 }
+  { revalidate: 20, tags: [HEAVY_READS_TAG] }
 );
 
 export const getOutletsCached = unstable_cache(
   async () => getOutlets(),
   ['heavy:outlets:v1'],
-  { revalidate: 300 }
+  { revalidate: 300, tags: [HEAVY_READS_TAG] }
 );
 
 export const getAssetsCached = unstable_cache(
   async (region: RegionType) =>
     getAssetRequests({ region, limit: 10000, fresh: true }),
   ['heavy:asset-requests:v1'],
-  { revalidate: 30 }
+  { revalidate: 30, tags: [HEAVY_READS_TAG] }
 );
 
 export const getMasterAssetCatalogCached = unstable_cache(
   async () => getMasterAssetCatalog(),
   ['heavy:master-catalog:v1'],
-  { revalidate: 60 }
+  { revalidate: 60, tags: [HEAVY_READS_TAG] }
 );
 
 /**
@@ -70,11 +80,11 @@ export const getMasterAssetCatalogCached = unstable_cache(
 export const getDashboardMetricsCached = unstable_cache(
   async (region: RegionType) => calculateDashboardMetrics(region),
   ['heavy:dashboard-metrics:v1'],
-  { revalidate: 30 }
+  { revalidate: 30, tags: [HEAVY_READS_TAG] }
 );
 
 export const getBranchOpeningSummariesCached = unstable_cache(
   async (region: RegionType) => getBranchOpeningSummaries(region),
   ['heavy:branch-summaries:v1'],
-  { revalidate: 30 }
+  { revalidate: 30, tags: [HEAVY_READS_TAG] }
 );

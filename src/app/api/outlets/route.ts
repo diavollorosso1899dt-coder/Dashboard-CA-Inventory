@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getOutlets, saveOutlet, getAdminClient } from '@/lib/supabase/server';
 import { auditMutation } from '@/lib/audit/record-change';
+import { invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,6 +62,7 @@ export async function POST(req: Request) {
       console.error('Failed recording outlet audit log:', auditErr);
     }
 
+    invalidateHeavyReads();
     return NextResponse.json({ success: true, data: saved });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error?.message || 'Gagal menyimpan data outlet' }, { status: 500 });

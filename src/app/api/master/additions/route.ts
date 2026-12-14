@@ -5,6 +5,7 @@ import {
 } from '@/lib/supabase/server';
 import { normalizeSoRegion } from '@/lib/so-harian/region';
 import { auditMutation } from '@/lib/audit/record-change';
+import { invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 import {
   buildMasterAdditionDrafts,
   planSessionAppend,
@@ -210,6 +211,7 @@ export async function POST(req: NextRequest) {
       console.warn('[master/additions] Gagal mencatat audit:', auditErr);
     }
 
+    invalidateHeavyReads();
     return NextResponse.json({
       success: true,
       addedToMaster: newDrafts.length,

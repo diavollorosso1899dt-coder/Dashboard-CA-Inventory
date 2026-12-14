@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createRequestOrder, updateRequestOrder, deleteRequestOrder, getAdminClient } from '@/lib/supabase/server';
-import { getRequestOrdersCached } from '@/lib/cache/heavy-reads';
+import { getRequestOrdersCached, invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 import { sortOrdersNewestFirst } from '@/lib/utils/ro-sorter';
 import { isRoFinalizedForActiveList, isStaleUnprocessedSheetRo } from '@/lib/distribution/ro-visibility';
 import { auditMutation } from '@/lib/audit/record-change';
@@ -67,6 +67,7 @@ export async function POST(req: NextRequest) {
       details: `Membuat dokumen RO ${created?.ro_number || body.ro_number || ''} untuk cabang ${created?.branch_name || body.branch_name || '-'} (${(created?.items || body.items || []).length} item).`,
     });
 
+    invalidateHeavyReads();
     return NextResponse.json({ success: true, data: created });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -97,6 +98,7 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
+    if (ok) invalidateHeavyReads();
     return NextResponse.json({ success: ok });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -128,6 +130,8 @@ export async function DELETE(req: NextRequest) {
         details: `Menghapus dokumen RO ${previous?.ro_number || targetId}${previous?.branch_name ? ` (${previous.branch_name})` : ''} secara permanen.${reason ? ` Alasan: ${reason}` : ''}`,
         previousState: previous || undefined,
       });
+
+      invalidateHeavyReads();
     }
 
     return NextResponse.json({ success: ok, message: 'Dokumen RO berhasil dihapus dari aplikasi' });

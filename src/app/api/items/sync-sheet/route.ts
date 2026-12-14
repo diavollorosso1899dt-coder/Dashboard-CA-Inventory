@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isSyncRequestAllowed, SYNC_BLOCKED_MESSAGE } from '@/lib/auth/sync-guard';
 import { runSync, SYNC_SOURCES, SupabaseSyncStore } from '@/lib/sync-engine';
-import { getMasterAssetCatalogCached } from '@/lib/cache/heavy-reads';
+import { getMasterAssetCatalogCached, invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 import { auditMutation } from '@/lib/audit/record-change';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +19,7 @@ export async function POST(req: NextRequest) {
     const master = result.sources.find((s) => s.key === 'master-catalog');
 
     if (master?.status === 'SUCCESS') {
+      invalidateHeavyReads();
       try {
         await auditMutation(req, {
           entityType: 'ITEM',

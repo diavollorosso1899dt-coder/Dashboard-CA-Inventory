@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAssetTransfer, updateAssetTransfer, clearAllAssetTransfers, deleteAssetTransfer, getAdminClient, stripTransferProofPayload } from '@/lib/supabase/server';
-import { getAssetTransfersCached } from '@/lib/cache/heavy-reads';
+import { getAssetTransfersCached, invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 import { recordAuditLog } from '@/lib/audit/audit-store';
 import { resolveActor } from '@/lib/auth/actor';
 
@@ -36,6 +36,7 @@ export async function POST(req: NextRequest) {
       { entityId: created.id }
     );
 
+    invalidateHeavyReads();
     return NextResponse.json({ success: true, data: created });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -89,6 +90,7 @@ export async function PATCH(req: NextRequest) {
       }
     );
 
+    invalidateHeavyReads();
     return NextResponse.json({ success: true, data: updated });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -112,6 +114,7 @@ export async function DELETE(req: NextRequest) {
         `Dokumen transfer aset ${id} berhasil dihapus oleh ${actor.name}`,
         { entityId: id }
       );
+      invalidateHeavyReads();
       return NextResponse.json({ success: true, message: `Dokumen transfer ${id} berhasil dihapus` });
     }
 
@@ -127,6 +130,7 @@ export async function DELETE(req: NextRequest) {
       { entityId: 'all' }
     );
 
+    invalidateHeavyReads();
     return NextResponse.json({ success: true, message: 'Semua data transfer berhasil dibersihkan', result });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });

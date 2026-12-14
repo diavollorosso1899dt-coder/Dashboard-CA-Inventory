@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminClient, updateCachedMasterItem } from '@/lib/supabase/server';
 import { setItemSpecificationOverride } from '@/lib/assetSpecHelper';
 import { auditMutation } from '@/lib/audit/record-change';
+import { invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 import fs from 'fs';
 import path from 'path';
 
@@ -163,6 +164,7 @@ export async function POST(req: NextRequest) {
       console.error('Failed recording item specification audit log:', auditErr);
     }
 
+    invalidateHeavyReads();
     return NextResponse.json({
       success: true,
       message: `Spesifikasi untuk "${itemName}" berhasil disimpan dan disinkronkan ke Supabase!`,

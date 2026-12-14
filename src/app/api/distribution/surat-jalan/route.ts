@@ -9,7 +9,7 @@ import {
   getAdminClient
 } from '@/lib/supabase/server';
 import { auditMutation } from '@/lib/audit/record-change';
-import { getSuratJalanListCached } from '@/lib/cache/heavy-reads';
+import { getSuratJalanListCached, invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
       details: `Menerbitkan Surat Jalan ${created?.sj_number || body.sj_number || ''} untuk ${created?.branch_name || body.branch_name || '-'} (${(created?.items || body.items || []).length} item).`,
     });
 
+    invalidateHeavyReads();
     return NextResponse.json({ success: true, data: created });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -121,6 +122,7 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
+    if (ok) invalidateHeavyReads();
     return NextResponse.json({ success: ok, updatedIds: targetIds });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -152,6 +154,8 @@ export async function DELETE(req: NextRequest) {
           previousState: previous || undefined,
         });
       }
+
+      if (ok) invalidateHeavyReads();
       return NextResponse.json({ success: ok, message: `Surat Jalan ${id} berhasil dihapus` });
     }
 
@@ -167,6 +171,8 @@ export async function DELETE(req: NextRequest) {
     } catch (auditErr) {
       console.error('Failed recording surat jalan clear audit log:', auditErr);
     }
+
+    invalidateHeavyReads();
     return NextResponse.json({ 
       success: true, 
       message: `Semua data Surat Jalan berhasil dibersihkan (${res.count} data dihapus)`,
