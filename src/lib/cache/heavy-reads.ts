@@ -1,9 +1,11 @@
 import { unstable_cache } from 'next/cache';
 import type { RegionType } from '@/lib/supabase/types';
 import {
+  calculateDashboardMetrics,
   getAssetRequests,
   getAssetTransfers,
   getAssetTransfersLite,
+  getBranchOpeningSummaries,
   getMasterAssetCatalog,
   getOutlets,
   getRequestOrders,
@@ -59,4 +61,20 @@ export const getMasterAssetCatalogCached = unstable_cache(
   async () => getMasterAssetCatalog(),
   ['heavy:master-catalog:v1'],
   { revalidate: 60 }
+);
+
+/**
+ * Metrik dan ringkasan cabang dihitung dari daftar aset yang sama. Tanpa cache,
+ * halaman SLA menarik daftar aset tiga kali (metrik, ringkasan, dan tabel).
+ */
+export const getDashboardMetricsCached = unstable_cache(
+  async (region: RegionType) => calculateDashboardMetrics(region),
+  ['heavy:dashboard-metrics:v1'],
+  { revalidate: 30 }
+);
+
+export const getBranchOpeningSummariesCached = unstable_cache(
+  async (region: RegionType) => getBranchOpeningSummaries(region),
+  ['heavy:branch-summaries:v1'],
+  { revalidate: 30 }
 );

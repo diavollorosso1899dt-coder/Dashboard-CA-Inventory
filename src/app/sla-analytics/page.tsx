@@ -1,8 +1,9 @@
 import React from 'react';
-import { calculateDashboardMetrics, getBranchOpeningSummaries } from '@/lib/supabase/server';
 import {
   getAssetsCached,
   getAssetTransfersLiteCached,
+  getBranchOpeningSummariesCached,
+  getDashboardMetricsCached,
   getRequestOrdersCached,
 } from '@/lib/cache/heavy-reads';
 import { RegionType } from '@/lib/supabase/types';
@@ -24,10 +25,10 @@ export default async function SlaAnalyticsPage({ searchParams }: PageProps) {
   const region = (rawRegion as RegionType) || 'ALL';
 
   const [metrics, assetResponse, roOrders, branchSummaries, transfers] = await Promise.all([
-    calculateDashboardMetrics(region, true),
+    getDashboardMetricsCached(region),
     getAssetsCached(region),
     getRequestOrdersCached(),
-    getBranchOpeningSummaries(region, true),
+    getBranchOpeningSummariesCached(region),
     getAssetTransfersLiteCached(),
   ]);
 
