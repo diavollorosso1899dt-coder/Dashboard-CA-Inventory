@@ -2,6 +2,7 @@ import React from 'react';
 import {
   getAssetsCached,
   getAssetTransfersCached,
+  getDistributionCancellationsCached,
   getOutletsCached,
   getRequestOrdersForDistributionCached,
 } from '@/lib/cache/heavy-reads';
@@ -12,11 +13,12 @@ import { TransferAssetView } from '@/components/monitoring/TransferAssetView';
 export const dynamic = 'force-dynamic';
 
 export default async function TransferAssetPage() {
-  const [transfers, outlets, assetsRes, requestOrders] = await Promise.all([
+  const [transfers, outlets, assetsRes, requestOrders, cancellations] = await Promise.all([
     getAssetTransfersCached(),
     getOutletsCached(),
     getAssetsCached('ALL'),
     getRequestOrdersForDistributionCached(),
+    getDistributionCancellationsCached(),
   ]);
 
   return (
@@ -39,6 +41,7 @@ export default async function TransferAssetPage() {
         outlets={outlets}
         initialAssets={assetsRes.data}
         initialRequestOrders={requestOrders}
+        initialCancellations={cancellations}
       />
     </div>
   );

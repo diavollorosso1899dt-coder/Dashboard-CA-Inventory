@@ -29,7 +29,9 @@ import {
   Table as TableIcon,
   CheckCheck,
   Clock,
-  ArrowRight
+  ArrowRight,
+  Ban,
+  AlertTriangle
 } from 'lucide-react';
 import Link from 'next/link';
 import { AssetTransfer, Outlet, AssetRequest, TransferStatus, TransferItem, RequestOrder } from '@/lib/supabase/types';
@@ -51,6 +53,14 @@ import {
 } from '@/lib/distribution/transfer-queue-filter';
 import { useHiddenBranchVisibility } from '@/lib/distribution/use-hidden-branches';
 import HiddenBranchToggle from '@/components/ui/HiddenBranchToggle';
+import {
+  CANCELLATION_REASONS,
+  buildActiveCancellationKeySet,
+  buildQueueAssetCancellationKey,
+  getCancellationReasonLabel,
+  isQueueAssetCancelled,
+  type DistributionCancellation,
+} from '@/lib/distribution/cancellations';
 
 const TRANSFER_COLUMNS: ColumnItem[] = [
   { id: 'doc_number', label: 'No. Dokumen & Surat Jalan', defaultVisible: true, alwaysVisible: true },
@@ -67,13 +77,15 @@ interface TransferAssetViewProps {
   outlets: Outlet[];
   initialAssets?: AssetRequest[];
   initialRequestOrders?: RequestOrder[];
+  initialCancellations?: DistributionCancellation[];
 }
 
 export function TransferAssetView({
   initialTransfers,
   outlets,
   initialAssets = [],
-  initialRequestOrders = []
+  initialRequestOrders = [],
+  initialCancellations = []
 }: TransferAssetViewProps) {
   const searchParams = useSearchParams();
   const urlRegion = searchParams ? searchParams.get('region') : null;
@@ -117,6 +129,26 @@ export function TransferAssetView({
   const [requestOrders, setRequestOrders] = useState<RequestOrder[]>(initialRequestOrders || []);
   const [monitoringAssets, setMonitoringAssets] = useState<AssetRequest[]>(initialAssets || []);
   const [lastRoSyncTime, setLastRoSyncTime] = useState<Date>(new Date());
+
+  // Pembatalan distribusi (sebelum Surat Jalan terbit)
+  const [cancellations, setCancellations] = useState<DistributionCancellation[]>(initialCancellations);
+  const [showCancelledTable, setShowCancelledTable] = useState(false);
+  const [cancelTargets, setCancelTargets] = useState<AssetRequest[] | null>(null);
+  const [cancelReasonCode, setCancelReasonCode] = useState<string>('SALAH_INPUT');
+  const [cancelNote, setCancelNote] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [cancelSelection, setCancelSelection] = useState<Record<string, AssetRequest>>({});
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+
+  const activeCancellationKeys = useMemo(
+    () => buildActiveCancellationKeySet(cancellations),
+    [cancellations]
+  );
+  const activeCancellations = useMemo(
+    () => cancellations.filter((row) => !row.restored_at),
+    [cancellations]
+  );
 
   // Authentication & Superuser check
   const { user } = useAuth();
@@ -162,6 +194,124 @@ export function TransferAssetView({
     try {
       localStorage.setItem('ca_queue_view_mode', mode);
     } catch (e) {}
+  };
+
+  // --- Pembatalan distribusi (sebelum Surat Jalan terbit) ---
+  const openCancellationModal = (assets: AssetRequest[]) => {
+    if (!assets.length) return;
+    setCancelTargets(assets);
+    setCancelReasonCode('SALAH_INPUT');
+    setCancelNote('');
+    setCancelError(null);
+  };
+
+  const toggleCancelSelection = (asset: AssetRequest) => {
+    const key = getQueueAssetKey(asset);
+    setCancelSelection((prev) => {
+      const next = { ...prev };
+      if (next[key]) delete next[key];
+      else next[key] = asset;
+      return next;
+    });
+  };
+
+  const handleToggleGroupSelection = (assets: AssetRequest[], checked: boolean) => {
+    setCancelSelection((prev) => {
+      const next = { ...prev };
+      for (const asset of assets) {
+        const key = getQueueAssetKey(asset);
+        if (checked) next[key] = asset;
+        else delete next[key];
+      }
+      return next;
+    });
+  };
+
+  const buildCancellationDraft = (asset: AssetRequest) => {
+    const isFromRo = String(asset.id || '').startsWith('ro-');
+    return {
+      queue_key: buildQueueAssetCancellationKey(asset),
+      source_type: isFromRo ? 'RO_ITEM' : 'ASSET',
+      asset_id: isFromRo ? null : asset.id,
+      ro_number: isFromRo ? asset.external_id || null : null,
+      item_name: asset.item_name,
+      branch_name: asset.branch_name || null,
+      region: asset.region || null,
+      quantity: asset.quantity_needed || 1,
+    };
+  };
+
+  const handleSubmitCancellation = async () => {
+    if (!cancelTargets || cancelTargets.length === 0) return;
+    const note = cancelNote.trim();
+    if (note.length < 3) {
+      setCancelError('Catatan pembatalan wajib diisi (minimal 3 karakter).');
+      return;
+    }
+
+    try {
+      setIsCancelling(true);
+      setCancelError(null);
+      const res = await fetch('/api/distribution/cancellations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: cancelTargets.map(buildCancellationDraft),
+          reason_code: cancelReasonCode,
+          reason_note: note,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setCancelError(
+          json.migrationRequired
+            ? 'Tabel pembatalan belum dibuat di Supabase. Jalankan supabase/distribution-cancellations.sql.'
+            : json.error || 'Gagal membatalkan distribusi.'
+        );
+        return;
+      }
+
+      if (Array.isArray(json.data) && json.data.length > 0) {
+        setCancellations((prev) => {
+          const byId = new Map(prev.map((row) => [row.id, row]));
+          for (const row of json.data) byId.set(row.id, row);
+          return Array.from(byId.values());
+        });
+      }
+      setCancelSelection({});
+      setCancelTargets(null);
+      setCopyFeedback(`Pembatalan distribusi disimpan (${cancelTargets.length} item).`);
+      setTimeout(() => setCopyFeedback(null), 3500);
+    } catch (err: any) {
+      setCancelError(err?.message || 'Gagal membatalkan distribusi.');
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
+  const handleRestoreCancellation = async (id: string) => {
+    try {
+      setRestoringId(id);
+      const res = await fetch('/api/distribution/cancellations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, action: 'restore' }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        alert(json.error || 'Gagal memulihkan item ke antrean.');
+        return;
+      }
+      setCancellations((prev) =>
+        prev.map((row) => (row.id === id ? { ...row, ...json.data } : row))
+      );
+      setCopyFeedback('Item dikembalikan ke antrean distribusi.');
+      setTimeout(() => setCopyFeedback(null), 3500);
+    } catch (err: any) {
+      alert(err?.message || 'Gagal memulihkan item ke antrean.');
+    } finally {
+      setRestoringId(null);
+    }
   };
 
   // Helper: kunci unik antrean aset & jumlah real yang diterima outlet
@@ -386,6 +536,20 @@ export function TransferAssetView({
       }
     };
 
+    const fetchLatestCancellations = async () => {
+      try {
+        const res = await fetch('/api/distribution/cancellations', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.data && Array.isArray(json.data) && isMounted) {
+            setCancellations(json.data);
+          }
+        }
+      } catch (err) {
+        // silent fallback
+      }
+    };
+
     if (!initialRequestOrders || initialRequestOrders.length === 0) {
       fetchLatestRo();
     }
@@ -393,16 +557,19 @@ export function TransferAssetView({
       fetchLatestAssets();
     }
     fetchLatestTransfers();
+    fetchLatestCancellations();
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       fetchLatestRo();
       fetchLatestTransfers();
+      fetchLatestCancellations();
     }, 15000);
 
     const handleDataUpdated = () => {
       fetchLatestRo();
       fetchLatestAssets();
       fetchLatestTransfers();
+      fetchLatestCancellations();
     };
     window.addEventListener('storage', handleDataUpdated);
     window.addEventListener('ca_ro_updated', handleDataUpdated);
@@ -510,8 +677,9 @@ export function TransferAssetView({
         }
       });
     });
-    return list;
-  }, [requestOrders, regionFilter, isBranchHidden]);
+    // Item yang sudah dibatalkan (sebelum Surat Jalan) tidak boleh masuk antrean.
+    return list.filter((asset) => !isQueueAssetCancelled(asset, activeCancellationKeys));
+  }, [requestOrders, regionFilter, isBranchHidden, activeCancellationKeys]);
 
   // Antrean aset dari tabel Monitoring Permohonan Aset. Status dibaca dari DB
   // (Ready Antar / is_system_transfer), bukan daftar ID di localStorage.
@@ -521,9 +689,10 @@ export function TransferAssetView({
         (a) =>
           matchesRegion(a.region, regionFilter) &&
           !isBranchHidden(a.branch_name) &&
-          isMonitoringAssetReadyForQueue(a)
+          isMonitoringAssetReadyForQueue(a) &&
+          !isQueueAssetCancelled(a, activeCancellationKeys)
       ),
-    [monitoringAssets, regionFilter, isBranchHidden]
+    [monitoringAssets, regionFilter, isBranchHidden, activeCancellationKeys]
   );
 
   // Indeks item yang sudah pernah didistribusikan. Kunci kuat memakai asset ID
@@ -1310,6 +1479,28 @@ export function TransferAssetView({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {Object.keys(cancelSelection).length > 0 && (
+              <button
+                onClick={() => openCancellationModal(Object.values(cancelSelection))}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-all shadow-xs cursor-pointer"
+                title="Batalkan distribusi untuk item yang dicentang"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span>Batalkan terpilih ({Object.keys(cancelSelection).length})</span>
+              </button>
+            )}
+            <button
+              onClick={() => setShowCancelledTable((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-bold text-[11px] transition-all shadow-xs cursor-pointer ${
+                showCancelledTable
+                  ? 'border-rose-400 dark:border-rose-700 bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200'
+                  : 'border-rose-200 dark:border-rose-900 bg-white dark:bg-[#1e1f20] text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+              }`}
+              title="Lihat tabel item yang dibatalkan dari distribusi"
+            >
+              <Ban className="w-3.5 h-3.5" />
+              <span>Dibatalkan ({activeCancellations.length})</span>
+            </button>
             <HiddenBranchToggle
               canToggle={isSuperUser}
               showHidden={showHiddenBranches}
@@ -1385,6 +1576,111 @@ export function TransferAssetView({
             </div>
           </div>
         </div>
+
+        {/* TABEL TERSENDIRI: ITEM YANG DIBATALKAN DARI DISTRIBUSI */}
+        {showCancelledTable && (
+          <div className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-white dark:bg-[#1e1f20] overflow-hidden shadow-xs">
+            <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-rose-100 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/20">
+              <div className="flex items-start gap-2.5">
+                <div className="mt-0.5 h-8 w-8 rounded-xl bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
+                  <Ban className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
+                    Item Dibatalkan dari Distribusi
+                  </h3>
+                  <p className="text-[11px] text-[#747775] dark:text-[#8e918f] mt-0.5">
+                    Alokasi aset tetap tersimpan. Tekan Pulihkan untuk mengembalikan item ke antrean.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowCancelledTable(false)}
+                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:hover:bg-slate-800 transition-colors"
+                title="Tutup tabel pembatalan"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {cancellations.length === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-[#747775] dark:text-[#8e918f]">
+                Belum ada item yang dibatalkan.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-[#1f1f1f] dark:text-[#e3e3e3]">
+                  <thead className="bg-[#f8fafd] dark:bg-[#282a2c] text-[10px] font-bold uppercase tracking-wider text-[#444746] dark:text-[#c4c7c5] border-b border-[#e0e2ec] dark:border-[#333538]">
+                    <tr>
+                      <th className="py-2 px-3">Item Aset</th>
+                      <th className="py-2 px-3">Cabang / RO</th>
+                      <th className="py-2 px-3 text-center">Qty</th>
+                      <th className="py-2 px-3">Alasan &amp; Catatan</th>
+                      <th className="py-2 px-3">Dibatalkan</th>
+                      <th className="py-2 px-3 text-right">Status / Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e0e2ec]/60 dark:divide-[#333538]/60">
+                    {cancellations.map((row) => (
+                      <tr
+                        key={row.id}
+                        className={row.restored_at ? 'opacity-60' : 'hover:bg-rose-50/40 dark:hover:bg-rose-950/10'}
+                      >
+                        <td className="py-2 px-3 font-bold">{row.item_name}</td>
+                        <td className="py-2 px-3 text-[#444746] dark:text-[#c4c7c5]">
+                          <div>{row.branch_name || '-'}</div>
+                          {row.ro_number && (
+                            <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300">
+                              RO: {row.ro_number}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-center font-mono font-bold">
+                          {row.quantity || 1}
+                        </td>
+                        <td className="py-2 px-3 max-w-[280px]">
+                          <div className="font-semibold text-rose-700 dark:text-rose-300">
+                            {getCancellationReasonLabel(row.reason_code)}
+                          </div>
+                          <div className="text-[11px] text-[#444746] dark:text-[#c4c7c5] whitespace-pre-wrap break-words">
+                            {row.reason_note}
+                          </div>
+                        </td>
+                        <td className="py-2 px-3 text-[11px] text-[#444746] dark:text-[#c4c7c5]">
+                          <div className="font-semibold">{row.cancelled_by}</div>
+                          <div>
+                            {new Date(row.cancelled_at).toLocaleString('id-ID', {
+                              dateStyle: 'medium',
+                              timeStyle: 'short',
+                            })}
+                          </div>
+                        </td>
+                        <td className="py-2 px-3 text-right">
+                          {row.restored_at ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Dipulihkan
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => handleRestoreCancellation(row.id)}
+                              disabled={restoringId === row.id}
+                              className="inline-flex items-center gap-1 rounded-full border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-[#1e1f20] px-2.5 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors disabled:opacity-50"
+                              title="Kembalikan item ke antrean distribusi"
+                            >
+                              <RotateCcw className={`w-3 h-3 ${restoringId === row.id ? 'animate-spin' : ''}`} />
+                              {restoringId === row.id ? 'Memulihkan...' : 'Pulihkan'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Filter Tab Berdasarkan Outlet */}
         {outletGroups.length > 1 && (
@@ -1562,6 +1858,15 @@ export function TransferAssetView({
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0 ml-1">
+                              {/* Batalkan Distribusi */}
+                              <button
+                                onClick={() => openCancellationModal([asset])}
+                                className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-white dark:bg-[#1e1f20] text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                                title="Batalkan distribusi item ini (sebelum Surat Jalan terbit)"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                              </button>
+
                               {/* Tombol View Detail Aset */}
                               <button
                                 onClick={() => setViewingAsset(asset)}
@@ -1675,6 +1980,16 @@ export function TransferAssetView({
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+                              {/* Batalkan Distribusi */}
+                              <button
+                                onClick={() => openCancellationModal([asset])}
+                                className="flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900 bg-white dark:bg-[#1e1f20] px-3 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shadow-xs cursor-pointer"
+                                title="Batalkan distribusi item ini (sebelum Surat Jalan terbit)"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>Batalkan</span>
+                              </button>
+
                               {/* Tombol View Detail Aset */}
                               <button
                                 onClick={() => setViewingAsset(asset)}
@@ -1723,6 +2038,19 @@ export function TransferAssetView({
                       <table className="w-full text-left text-xs text-[#1f1f1f] dark:text-[#e3e3e3]">
                         <thead className="bg-[#f0f4f9] dark:bg-[#282a2c] text-[11px] font-bold uppercase tracking-wider text-[#444746] dark:text-[#c4c7c5] border-b border-[#e0e2ec] dark:border-[#333538]">
                           <tr>
+                            <th className="py-2.5 px-2 w-8 text-center">
+                              <input
+                                type="checkbox"
+                                aria-label={`Pilih semua item ${group.branchName}`}
+                                checked={
+                                  group.assets.length > 0 &&
+                                  group.assets.every((asset) => Boolean(cancelSelection[getQueueAssetKey(asset)]))
+                                }
+                                onChange={(e) => handleToggleGroupSelection(group.assets, e.target.checked)}
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                                title="Pilih semua item di cabang ini"
+                              />
+                            </th>
                             <th className="py-2.5 px-3 w-10 text-center">No</th>
                             <th className="py-2.5 px-3">Item Aset</th>
                             <th className="py-2.5 px-3">Spesifikasi</th>
@@ -1746,6 +2074,15 @@ export function TransferAssetView({
 
                             return (
                               <tr key={assetKey} className="hover:bg-[#f8fafd] dark:hover:bg-[#282a2c]/50 transition-colors">
+                                <td className="py-2.5 px-2 text-center">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Pilih ${asset.item_name}`}
+                                    checked={Boolean(cancelSelection[getQueueAssetKey(asset)])}
+                                    onChange={() => toggleCancelSelection(asset)}
+                                    className="h-3.5 w-3.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                                  />
+                                </td>
                                 <td className="py-2.5 px-3 text-center text-slate-400 font-medium">{idx + 1}</td>
                                 <td className="py-2.5 px-3">
                                   <div className="flex items-center gap-2">
@@ -1807,6 +2144,15 @@ export function TransferAssetView({
                                 </td>
                                 <td className="py-2.5 px-3 text-right">
                                   <div className="flex items-center justify-end gap-1.5">
+                                    {/* Batalkan Distribusi */}
+                                    <button
+                                      onClick={() => openCancellationModal([asset])}
+                                      className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-white dark:bg-[#1e1f20] text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                                      title="Batalkan distribusi item ini (sebelum Surat Jalan terbit)"
+                                    >
+                                      <Ban className="w-3 h-3" />
+                                    </button>
+
                                     {/* Tombol View Detail Aset */}
                                     <button
                                       onClick={() => setViewingAsset(asset)}
@@ -2554,6 +2900,113 @@ export function TransferAssetView({
         </div>
       )}
 
+      {/* MODAL PEMBATALAN DISTRIBUSI (SEBELUM SURAT JALAN) */}
+      {cancelTargets && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
+          <div className="w-full max-w-lg rounded-3xl border border-rose-200 dark:border-rose-900 bg-white dark:bg-[#1e1f20] p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="h-10 w-10 rounded-2xl bg-rose-50 dark:bg-rose-950 flex items-center justify-center shrink-0">
+                <Ban className="h-5 w-5 text-rose-600 dark:text-rose-300" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-[#1f1f1f] dark:text-[#e3e3e3]">
+                  Batalkan Distribusi
+                </h3>
+                <p className="text-[11px] text-[#747775] dark:text-[#8e918f]">
+                  Item dikeluarkan dari antrean, tetapi alokasi aset tetap tersimpan dan bisa dipulihkan.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#e0e2ec] dark:border-[#444746] divide-y divide-[#e0e2ec] dark:divide-[#444746] max-h-40 overflow-y-auto mb-4">
+              {cancelTargets.map((asset) => (
+                <div key={getQueueAssetKey(asset)} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#1f1f1f] dark:text-[#e3e3e3] truncate">
+                      {asset.item_name}
+                    </div>
+                    <div className="text-[10px] text-[#747775] dark:text-[#8e918f] truncate">
+                      {asset.branch_name || '-'}
+                      {String(asset.id || '').startsWith('ro-') && asset.external_id ? ` • RO: ${asset.external_id}` : ''}
+                    </div>
+                  </div>
+                  <span className="font-mono font-bold text-[#0b57d0] dark:text-[#a8c7fa] shrink-0">
+                    {asset.quantity_needed || 1} unit
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <label className="block text-[11px] font-bold text-[#444746] dark:text-[#c4c7c5] mb-1">
+              Kategori Alasan
+            </label>
+            <select
+              value={cancelReasonCode}
+              onChange={(e) => setCancelReasonCode(e.target.value)}
+              className="w-full rounded-xl border border-[#e0e2ec] dark:border-[#444746] bg-white dark:bg-[#282a2c] px-3 py-2 text-xs mb-3 focus:outline-none focus:ring-2 focus:ring-rose-500/30"
+            >
+              {CANCELLATION_REASONS.map((reason) => (
+                <option key={reason.code} value={reason.code}>
+                  {reason.label}
+                </option>
+              ))}
+            </select>
+
+            <label className="block text-[11px] font-bold text-[#444746] dark:text-[#c4c7c5] mb-1">
+              Catatan Pembatalan <span className="text-rose-600">*</span>
+            </label>
+            <textarea
+              value={cancelNote}
+              onChange={(e) => setCancelNote(e.target.value)}
+              maxLength={500}
+              rows={3}
+              placeholder="Contoh: barang rusak saat pengecekan gudang / outlet belum siap menerima"
+              className="w-full rounded-xl border border-[#e0e2ec] dark:border-[#444746] bg-white dark:bg-[#282a2c] px-3 py-2 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-rose-500/30"
+            />
+            <div className="flex items-center justify-between mt-1 mb-3">
+              <span className="text-[10px] text-[#747775] dark:text-[#8e918f]">
+                Catatan berlaku untuk semua item yang dipilih.
+              </span>
+              <span className="text-[10px] font-mono text-[#747775] dark:text-[#8e918f]">
+                {cancelNote.length}/500
+              </span>
+            </div>
+
+            {cancelError && (
+              <div className="mb-3 flex items-start gap-1.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{cancelError}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={() => {
+                  setCancelTargets(null);
+                  setCancelError(null);
+                }}
+                disabled={isCancelling}
+                className="rounded-full border border-[#e0e2ec] dark:border-[#444746] px-4 py-1.5 text-xs text-[#444746] dark:text-[#c4c7c5] disabled:opacity-50"
+              >
+                Kembali
+              </button>
+              <button
+                onClick={handleSubmitCancellation}
+                disabled={isCancelling || cancelNote.trim().length < 3}
+                className="flex items-center gap-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white px-5 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 shadow-xs"
+              >
+                <Ban className="h-4 w-4" />
+                <span>
+                  {isCancelling
+                    ? 'Menyimpan...'
+                    : `Ya, Batalkan (${cancelTargets.length} Item)`}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL 5: KONFIRMASI RESET SELURUH DATA DISTRIBUSI */}
       {isResetConfirmOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
@@ -2702,6 +3155,18 @@ export function TransferAssetView({
                 <span>Salin Data Item</span>
               </button>
               <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    const asset = viewingAsset;
+                    setViewingAsset(null);
+                    openCancellationModal([asset]);
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-bold hover:bg-rose-100 dark:hover:bg-rose-950/60 cursor-pointer"
+                  title="Batalkan distribusi item ini (sebelum Surat Jalan terbit)"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  <span>Batalkan Distribusi</span>
+                </button>
                 <button
                   onClick={() => setViewingAsset(null)}
                   className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100"

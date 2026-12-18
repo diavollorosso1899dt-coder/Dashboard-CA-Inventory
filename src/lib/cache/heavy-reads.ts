@@ -15,6 +15,7 @@ import {
   projectRequestOrdersForDistribution,
   projectRequestOrdersForSla,
 } from '@/lib/distribution/ro-projections';
+import { listDistributionCancellations } from '@/lib/distribution/cancellation-store';
 
 /**
  * Cache bersama (Next Data Cache) untuk data berat.
@@ -108,4 +109,11 @@ export const getBranchOpeningSummariesCached = unstable_cache(
   async (region: RegionType) => getBranchOpeningSummaries(region),
   ['heavy:branch-summaries:v1'],
   { revalidate: 30, tags: [HEAVY_READS_TAG] }
+);
+
+/** Item yang dibatalkan dari antrean distribusi (aktif + riwayat). */
+export const getDistributionCancellationsCached = unstable_cache(
+  async () => listDistributionCancellations(),
+  ['heavy:distribution-cancellations:v1'],
+  { revalidate: 20, tags: [HEAVY_READS_TAG] }
 );
