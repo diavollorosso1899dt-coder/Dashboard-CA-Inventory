@@ -503,7 +503,16 @@ export default function InteractiveSlaDashboard({
         const branchItemKey = `${ro.branch_name.toLowerCase().trim()}:::${(it.item_name || '').toLowerCase().trim()}`;
         const roItemKey = `${ro.ro_number.toLowerCase().trim()}:::${(it.item_name || '').toLowerCase().trim()}`;
         
-        const matched = transferItemMap.get(assetKey) || transferItemMap.get(roItemKey) || transferItemMap.get(branchItemKey);
+        const matchedRaw = transferItemMap.get(assetKey) || transferItemMap.get(roItemKey) || transferItemMap.get(branchItemKey);
+        // Transfer yang tanggalnya sebelum RO dibuat tidak mungkin memenuhi RO
+        // ini (mis. pengiriman lama dengan nama barang sama). Abaikan agar item
+        // tidak dianggap sudah dikirim dan tetap bisa dikembalikan ke antrean.
+        const requestYmd = String(ro.request_date || '').slice(0, 10);
+        const matchedShippingYmd = String(matchedRaw?.transfer.transfer_date || '').slice(0, 10);
+        const matched =
+          matchedRaw && requestYmd && matchedShippingYmd && matchedShippingYmd < requestYmd
+            ? undefined
+            : matchedRaw;
 
         const shippingDate = matched?.transfer.transfer_date || null;
         // Hanya serah terima dokumen transfer yang dihitung sebagai tanggal
