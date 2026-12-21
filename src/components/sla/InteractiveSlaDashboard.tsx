@@ -792,13 +792,14 @@ export default function InteractiveSlaDashboard({
   }, [baseFilteredOrders, statusFilter]);
 
   const finalFilteredItems = useMemo(() => {
-    if (statusFilter === 'ALL') return baseFilteredItems;
+    const activeItems = baseFilteredItems.filter((it) => !isItemCancelled(it));
+    if (statusFilter === 'ALL') return activeItems;
     if (statusFilter === 'OVERDUE' || statusFilter === 'CRITICAL') {
-      return baseFilteredItems.filter(
+      return activeItems.filter(
         (it) => it.slaCategory === statusFilter && !isItemClosedForFollowUp(it)
       );
     }
-    return baseFilteredItems.filter((it) => it.slaCategory === statusFilter);
+    return activeItems.filter((it) => it.slaCategory === statusFilter);
   }, [baseFilteredItems, statusFilter]);
 
   // 6. DYNAMIC KPI STATS: mengikuti filter wilayah/outlet/tanggal/stok/pencarian.
