@@ -267,6 +267,56 @@ export default function InteractiveSlaDashboard({
 
   const [selectedRoDetail, setSelectedRoDetail] = useState<EnrichedRO | null>(null);
   const [receivedQtyMap, setReceivedQtyMap] = useState<Record<string, number>>({});
+  const [reopeningItemKey, setReopeningItemKey] = useState<string | null>(null);
+
+  /**
+   * Item yang sudah terpenuhi dari stok tetapi belum pernah punya Surat Jalan
+   * bisa dikembalikan ke antrean distribusi. Hanya item seperti ini yang
+   * menampilkan tombol aksi.
+   */
+  const isReopenableSlaItem = (it: EnrichedSlaItem) =>
+    it.stock_source === 'GUDANG_SCGA' &&
+    !it.shipping_date &&
+    (Number(it.quantity_fulfilled) || 0) >= (Number(it.quantity_ordered) || 1);
+
+  const handleReopenItem = async (it: EnrichedSlaItem) => {
+    if (!isReopenableSlaItem(it)) return;
+
+    const confirmed = window.confirm(
+      `Kembalikan "${it.item_name}" ke antrean distribusi?\n\n` +
+        `Status terpenuhi (${it.quantity_fulfilled}/${it.quantity_ordered}) akan direset menjadi 0, ` +
+        `lalu item muncul di Pemantauan Pendistribusian untuk diterbitkan Surat Jalan.\n\n` +
+        `Alokasi gudang dan item lain pada RO tidak berubah.`
+    );
+    if (!confirmed) return;
+
+    const key = `${it.roId}::${it.id}`;
+    try {
+      setReopeningItemKey(key);
+      const res = await fetch('/api/distribution/reopen-item', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roId: it.roId,
+          itemId: it.id,
+          itemName: it.item_name,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        alert(
+          json.error ||
+            'Gagal mengembalikan item ke antrean. Periksa apakah item sudah punya Surat Jalan.'
+        );
+        return;
+      }
+      window.location.reload();
+    } catch (err: any) {
+      alert(err?.message || 'Gagal mengembalikan item ke antrean.');
+    } finally {
+      setReopeningItemKey(null);
+    }
+  };
 
   // Item yang dibatalkan per item tidak ditampilkan/dihitung di detail RO.
   const selectedRoDetailItems = selectedRoDetail?.items || [];
@@ -1958,17 +2008,42 @@ export default function InteractiveSlaDashboard({
                           {/* Action Detail */}
                           {visibleItemColumns.actions !== false && (
                             <td className="py-3 px-3.5 text-center">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedRoDetail(it.parentRo);
-                                }}
-                                className="p-1 rounded-lg text-[#0b57d0] hover:bg-blue-50 dark:hover:bg-blue-950/50"
-                                title="Lihat Dokumen RO Lengkap"
-                              >
-                                <ChevronRight className="h-4 w-4" />
-                              </button>
+                              <div className="flex items-center justify-center gap-1">
+                                {isReopenableSlaItem(it) && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleReopenItem(it);
+                                    }}
+                                    disabled={reopeningItemKey === `${it.roId}::${it.id}`}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/60 transition-colors disabled:opacity-50"
+                                    title="Item sudah terpenuhi dari stok tetapi belum pernah dikirim. Kembalikan ke antrean distribusi."
+                                  >
+                                    <RotateCcw
+                                      className={`h-3 w-3 ${
+                                        reopeningItemKey === `${it.roId}::${it.id}` ? 'animate-spin' : ''
+                                      }`}
+                                    />
+                                    <span>
+                                      {reopeningItemKey === `${it.roId}::${it.id}`
+                                        ? 'Memproses...'
+                                        : 'Kembalikan'}
+                                    </span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedRoDetail(it.parentRo);
+                                  }}
+                                  className="p-1 rounded-lg text-[#0b57d0] hover:bg-blue-50 dark:hover:bg-blue-950/50"
+                                  title="Lihat Dokumen RO Lengkap"
+                                >
+                                  <ChevronRight className="h-4 w-4" />
+                                </button>
+                              </div>
                             </td>
                           )}
                         </tr>
