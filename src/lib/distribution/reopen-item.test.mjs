@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canReopenDistributionItems,
   canReopenDistributionItem,
   hasDistributionTransferForItem,
   isReopenableItemShape,
@@ -33,6 +34,15 @@ function makeItem(overrides = {}) {
     ...overrides,
   };
 }
+
+test('hanya role Super User yang boleh mengembalikan item', () => {
+  assert.equal(canReopenDistributionItems('Super User'), true);
+  assert.equal(canReopenDistributionItems('super_user'), true);
+  assert.equal(canReopenDistributionItems('Admin'), false);
+  assert.equal(canReopenDistributionItems('User'), false);
+  assert.equal(canReopenDistributionItems('System'), false);
+  assert.equal(canReopenDistributionItems(undefined), false);
+});
 
 test('item Ready Stock terpenuhi penuh pada RO final bisa dikembalikan', () => {
   assert.equal(isReopenableItemShape(makeRo(), makeItem()), true);

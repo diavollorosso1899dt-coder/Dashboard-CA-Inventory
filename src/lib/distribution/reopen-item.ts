@@ -36,6 +36,14 @@ export interface ReopenRoLike {
 
 const CANCELLED_STAGES = new Set(['DIBATALKAN', 'REJECTED', 'CANCELLED']);
 
+/**
+ * Aksi mengembalikan item ke antrean hanya untuk Super User, karena menyentuh
+ * kuantitas pemenuhan yang dipakai laporan SLA/PR.
+ */
+export function canReopenDistributionItems(role?: string | null): boolean {
+  return role === 'Super User' || role === 'super_user';
+}
+
 /** Syarat bentuk data: Ready Stock, terpenuhi penuh, RO tidak batal. */
 export function isReopenableItemShape(ro: ReopenRoLike, item: ReopenItemLike): boolean {
   if (!ro || !item) return false;

@@ -276,6 +276,7 @@ export default function InteractiveSlaDashboard({
    * menampilkan tombol aksi.
    */
   const isReopenableSlaItem = (it: EnrichedSlaItem) =>
+    isSuperUser &&
     it.stock_source === 'GUDANG_SCGA' &&
     !it.shipping_date &&
     (Number(it.quantity_fulfilled) || 0) >= (Number(it.quantity_ordered) || 1) &&

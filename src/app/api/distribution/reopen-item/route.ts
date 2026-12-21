@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveActor } from '@/lib/auth/actor';
 import { auditMutation } from '@/lib/audit/record-change';
 import { getAssetTransfersCached, invalidateHeavyReads } from '@/lib/cache/heavy-reads';
 import { getRequestOrders, updateRequestOrder } from '@/lib/supabase/server';
 import {
+  canReopenDistributionItems,
   hasDistributionTransferForItem,
   isReopenableItemShape,
   resetReopenItemFulfillment,
@@ -20,6 +22,17 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(req: NextRequest) {
   try {
+    const actor = resolveActor(req);
+    if (!canReopenDistributionItems(actor.role)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Hanya Super User yang dapat mengembalikan item ke antrean distribusi.',
+        },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
     const roId = String(body?.roId || body?.ro_id || '').trim();
     const itemId = String(body?.itemId || body?.item_id || '').trim();
