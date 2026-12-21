@@ -40,8 +40,12 @@ const CANCELLED_STAGES = new Set(['DIBATALKAN', 'REJECTED', 'CANCELLED']);
  * Aksi mengembalikan item ke antrean hanya untuk Super User, karena menyentuh
  * kuantitas pemenuhan yang dipakai laporan SLA/PR.
  */
-export function canReopenDistributionItems(role?: string | null): boolean {
+export function canManageDistributionItems(role?: string | null): boolean {
   return role === 'Super User' || role === 'super_user';
+}
+
+export function canReopenDistributionItems(role?: string | null): boolean {
+  return canManageDistributionItems(role);
 }
 
 /** Syarat bentuk data: Ready Stock, terpenuhi penuh, RO tidak batal. */
