@@ -40,6 +40,7 @@ import { buildDistributionQueueKeys, resolveReceivedQuantity } from '@/lib/distr
 import { isTransferReceived, resolveOutletReceivedDate } from '@/lib/distribution/sla-received-date';
 import { isRoDistributionFinalized } from '@/lib/distribution/ro-visibility';
 import {
+  isPartialReadyDistributionItem,
   isStuckDistributionItem,
   type DistributionItemAction,
 } from '@/lib/distribution/item-actions';
@@ -347,6 +348,16 @@ export default function InteractiveSlaDashboard({
       it
     );
 
+  const isPartialSlaItem = (it: EnrichedSlaItem) =>
+    isSuperUser &&
+    isPartialReadyDistributionItem(
+      { status: it.status, current_stage: it.current_stage },
+      it
+    );
+
+  const isActionNoteRequired = (action: DistributionItemAction) =>
+    action === 'CANCEL' || action === 'CANCEL_REMAINDER';
+
   const openItemAction = (it: EnrichedSlaItem, action: DistributionItemAction) => {
     setItemActionTarget({ item: it, action });
     setItemActionNote('');
@@ -358,8 +369,12 @@ export default function InteractiveSlaDashboard({
     const { item, action } = itemActionTarget;
     const note = itemActionNote.trim();
 
-    if (action === 'CANCEL' && note.length < 3) {
-      setItemActionError('Catatan pembatalan wajib diisi (minimal 3 karakter).');
+    if (isActionNoteRequired(action) && note.length < 3) {
+      setItemActionError(
+        action === 'CANCEL_REMAINDER'
+          ? 'Catatan pembatalan sisa wajib diisi (minimal 3 karakter).'
+          : 'Catatan pembatalan wajib diisi (minimal 3 karakter).'
+      );
       return;
     }
 
@@ -389,6 +404,20 @@ export default function InteractiveSlaDashboard({
       setIsItemActionSubmitting(false);
     }
   };
+
+  const itemActionIsPartial = itemActionTarget
+    ? isPartialSlaItem(itemActionTarget.item)
+    : false;
+  const itemActionIsStuck = itemActionTarget
+    ? isStuckSlaItem(itemActionTarget.item)
+    : false;
+  const itemActionRemainingQty = itemActionTarget
+    ? Math.max(
+        0,
+        (Number(itemActionTarget.item.quantity_ordered) || 1) -
+          (Number(itemActionTarget.item.quantity_fulfilled) || 0)
+      )
+    : 0;
 
   // Item yang dibatalkan per item tidak ditampilkan/dihitung di detail RO.
   const selectedRoDetailItems = selectedRoDetail?.items || [];
@@ -2104,34 +2133,23 @@ export default function InteractiveSlaDashboard({
                           {visibleItemColumns.actions !== false && (
                             <td className="py-3 px-3.5 text-center">
                               <div className="flex items-center justify-center gap-1">
-                                {isStuckSlaItem(it) && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openItemAction(it, 'CANCEL');
-                                      }}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-2 py-1 text-[10px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 transition-colors"
-                                      title="Batalkan item RO ini (tidak jadi diminta)"
-                                    >
-                                      <Ban className="h-3 w-3" />
-                                      <span>Batalkan</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openItemAction(it, 'ALLOCATE');
-                                      }}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-[#0b57d0]/40 dark:border-[#a8c7fa]/40 bg-blue-50 dark:bg-blue-950/40 px-2 py-1 text-[10px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] hover:bg-blue-100 dark:hover:bg-blue-950/60 transition-colors"
-                                      title="Alokasikan item ini dari stok gudang agar masuk antrean distribusi"
-                                    >
-                                      <Box className="h-3 w-3" />
-                                      <span>Alokasikan</span>
-                                    </button>
-                                  </>
-                                )}
+                                {isStuckSlaItem(it) || isPartialSlaItem(it) ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openItemAction(
+                                        it,
+                                        isStuckSlaItem(it) ? 'CANCEL' : 'COMPLETE_REMAINDER'
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/60 transition-colors"
+                                    title="Batalkan, alokasikan, atau selesaikan sisa item ini"
+                                  >
+                                    <AlertTriangle className="h-3 w-3" />
+                                    <span>Tindakan</span>
+                                  </button>
+                                ) : null}
                                 {isReopenableSlaItem(it) && (
                                   <button
                                     type="button"
@@ -2646,48 +2664,103 @@ export default function InteractiveSlaDashboard({
             </div>
 
             <div className="space-y-2 mb-3">
-              <button
-                type="button"
-                onClick={() =>
-                  setItemActionTarget((prev) => (prev ? { ...prev, action: 'CANCEL' } : prev))
-                }
-                className={`w-full text-left rounded-xl border p-3 transition-colors ${
-                  itemActionTarget.action === 'CANCEL'
-                    ? 'border-rose-400 bg-rose-50 dark:bg-rose-950/40'
-                    : 'border-[#e0e2ec] dark:border-[#444746] hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
-                  <Ban className="h-3.5 w-3.5" />
-                  Batalkan Item
-                </div>
-                <p className="text-[11px] text-[#747775] dark:text-[#8e918f] mt-1">
-                  Item tidak jadi diminta dan dikeluarkan dari perhitungan SLA/antrean.
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setItemActionTarget((prev) => (prev ? { ...prev, action: 'ALLOCATE' } : prev))
-                }
-                className={`w-full text-left rounded-xl border p-3 transition-colors ${
-                  itemActionTarget.action === 'ALLOCATE'
-                    ? 'border-[#0b57d0] bg-blue-50 dark:bg-blue-950/40'
-                    : 'border-[#e0e2ec] dark:border-[#444746] hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-xs font-bold text-[#0b57d0] dark:text-[#a8c7fa]">
-                  <Box className="h-3.5 w-3.5" />
-                  Alokasikan ke Ready Stock
-                </div>
-                <p className="text-[11px] text-[#747775] dark:text-[#8e918f] mt-1">
-                  Ambil dari stok gudang, lalu item masuk antrean distribusi untuk diterbitkan Surat Jalan.
-                </p>
-              </button>
+              {itemActionIsStuck ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setItemActionTarget((prev) => (prev ? { ...prev, action: 'CANCEL' } : prev))
+                    }
+                    className={`w-full text-left rounded-xl border p-3 transition-colors ${
+                      itemActionTarget.action === 'CANCEL'
+                        ? 'border-rose-400 bg-rose-50 dark:bg-rose-950/40'
+                        : 'border-[#e0e2ec] dark:border-[#444746] hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+                      <Ban className="h-3.5 w-3.5" />
+                      Batalkan Item
+                    </div>
+                    <p className="text-[11px] text-[#747775] dark:text-[#8e918f] mt-1">
+                      Item tidak jadi diminta dan dikeluarkan dari perhitungan SLA/antrean.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setItemActionTarget((prev) => (prev ? { ...prev, action: 'ALLOCATE' } : prev))
+                    }
+                    className={`w-full text-left rounded-xl border p-3 transition-colors ${
+                      itemActionTarget.action === 'ALLOCATE'
+                        ? 'border-[#0b57d0] bg-blue-50 dark:bg-blue-950/40'
+                        : 'border-[#e0e2ec] dark:border-[#444746] hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#0b57d0] dark:text-[#a8c7fa]">
+                      <Box className="h-3.5 w-3.5" />
+                      Alokasikan ke Ready Stock
+                    </div>
+                    <p className="text-[11px] text-[#747775] dark:text-[#8e918f] mt-1">
+                      Ambil dari stok gudang, lalu item masuk antrean distribusi untuk diterbitkan Surat Jalan.
+                    </p>
+                  </button>
+                </>
+              ) : itemActionIsPartial ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setItemActionTarget((prev) =>
+                        prev ? { ...prev, action: 'COMPLETE_REMAINDER' } : prev
+                      )
+                    }
+                    className={`w-full text-left rounded-xl border p-3 transition-colors ${
+                      itemActionTarget.action === 'COMPLETE_REMAINDER'
+                        ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/40'
+                        : 'border-[#e0e2ec] dark:border-[#444746] hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Selesaikan Sisa
+                    </div>
+                    <p className="text-[11px] text-[#747775] dark:text-[#8e918f] mt-1">
+                      Tandai sisa {itemActionRemainingQty} unit sebagai sudah diterima, lalu RO bisa ditutup.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setItemActionTarget((prev) =>
+                        prev ? { ...prev, action: 'CANCEL_REMAINDER' } : prev
+                      )
+                    }
+                    className={`w-full text-left rounded-xl border p-3 transition-colors ${
+                      itemActionTarget.action === 'CANCEL_REMAINDER'
+                        ? 'border-rose-400 bg-rose-50 dark:bg-rose-950/40'
+                        : 'border-[#e0e2ec] dark:border-[#444746] hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+                      <Ban className="h-3.5 w-3.5" />
+                      Batalkan Sisa
+                    </div>
+                    <p className="text-[11px] text-[#747775] dark:text-[#8e918f] mt-1">
+                      Qty pesanan disesuaikan menjadi {itemActionTarget.item.quantity_fulfilled || 0} unit yang sudah diterima;
+                      sisa {itemActionRemainingQty} dicatat batal.
+                    </p>
+                  </button>
+                </>
+              ) : null}
             </div>
 
             <label className="block text-[11px] font-bold text-[#444746] dark:text-[#c4c7c5] mb-1">
-              Catatan {itemActionTarget.action === 'CANCEL' ? <span className="text-rose-600">*</span> : '(opsional)'}
+              Catatan{' '}
+              {isActionNoteRequired(itemActionTarget.action) ? (
+                <span className="text-rose-600">*</span>
+              ) : (
+                '(opsional)'
+              )}
             </label>
             <textarea
               value={itemActionNote}
@@ -2697,7 +2770,11 @@ export default function InteractiveSlaDashboard({
               placeholder={
                 itemActionTarget.action === 'CANCEL'
                   ? 'Contoh: item tidak jadi diminta karena kebutuhan berubah'
-                  : 'Contoh: stok tersedia di gudang SCGA'
+                  : itemActionTarget.action === 'CANCEL_REMAINDER'
+                    ? 'Contoh: sisa unit tidak jadi dikirim karena stok rusak'
+                    : itemActionTarget.action === 'COMPLETE_REMAINDER'
+                      ? 'Contoh: sisa unit sudah diterima fisik di outlet'
+                      : 'Contoh: stok tersedia di gudang SCGA'
               }
               className="w-full rounded-xl border border-[#e0e2ec] dark:border-[#444746] bg-white dark:bg-[#282a2c] px-3 py-2 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-amber-500/30"
             />
@@ -2734,16 +2811,21 @@ export default function InteractiveSlaDashboard({
                 onClick={handleSubmitItemAction}
                 disabled={
                   isItemActionSubmitting ||
-                  (itemActionTarget.action === 'CANCEL' && itemActionNote.trim().length < 3)
+                  (isActionNoteRequired(itemActionTarget.action) &&
+                    itemActionNote.trim().length < 3)
                 }
                 className={`flex items-center gap-1.5 rounded-full px-5 py-1.5 text-xs font-bold text-white transition-colors disabled:opacity-50 shadow-xs ${
-                  itemActionTarget.action === 'CANCEL'
+                  isActionNoteRequired(itemActionTarget.action)
                     ? 'bg-rose-600 hover:bg-rose-700'
-                    : 'bg-[#0b57d0] hover:bg-[#0842a0]'
+                    : itemActionTarget.action === 'COMPLETE_REMAINDER'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-[#0b57d0] hover:bg-[#0842a0]'
                 }`}
               >
-                {itemActionTarget.action === 'CANCEL' ? (
+                {isActionNoteRequired(itemActionTarget.action) ? (
                   <Ban className="h-4 w-4" />
+                ) : itemActionTarget.action === 'COMPLETE_REMAINDER' ? (
+                  <CheckCircle2 className="h-4 w-4" />
                 ) : (
                   <Box className="h-4 w-4" />
                 )}
@@ -2752,7 +2834,11 @@ export default function InteractiveSlaDashboard({
                     ? 'Memproses...'
                     : itemActionTarget.action === 'CANCEL'
                       ? 'Ya, Batalkan Item'
-                      : 'Ya, Alokasikan'}
+                      : itemActionTarget.action === 'CANCEL_REMAINDER'
+                        ? 'Ya, Batalkan Sisa'
+                        : itemActionTarget.action === 'COMPLETE_REMAINDER'
+                          ? 'Ya, Selesaikan Sisa'
+                          : 'Ya, Alokasikan'}
                 </span>
               </button>
             </div>

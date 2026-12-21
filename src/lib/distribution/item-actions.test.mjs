@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyDistributionItemAction,
+  isItemActionEligible,
+  isPartialReadyDistributionItem,
   isStuckDistributionItem,
   normalizeItemActionNote,
 } from './item-actions.ts';
@@ -65,6 +67,79 @@ test('catatan wajib untuk pembatalan, opsional untuk alokasi', () => {
   assert.equal(normalizeItemActionNote('CANCEL', 'tidak jadi').ok, true);
   assert.equal(normalizeItemActionNote('ALLOCATE', '').ok, true);
   assert.equal(normalizeItemActionNote('ALLOCATE', 'x'.repeat(501)).ok, false);
+  assert.equal(normalizeItemActionNote('CANCEL_REMAINDER', '').ok, false);
+  assert.equal(normalizeItemActionNote('COMPLETE_REMAINDER', '').ok, true);
+});
+
+test('item Ready Stock parsial pada RO final bisa diselesaikan atau dibatalkan sisanya', () => {
+  const ro = makeRo();
+  const partial = makeItem({
+    stock_source: 'GUDANG_SCGA',
+    quantity_ordered: 2,
+    quantity_fulfilled: 1,
+  });
+
+  assert.equal(isPartialReadyDistributionItem(ro, partial), true);
+  assert.equal(
+    isPartialReadyDistributionItem(ro, { ...partial, quantity_fulfilled: 0 }),
+    false
+  );
+  assert.equal(
+    isPartialReadyDistributionItem(ro, { ...partial, quantity_fulfilled: 2 }),
+    false
+  );
+  assert.equal(
+    isPartialReadyDistributionItem(ro, makeItem({ stock_source: 'ON_PROSES' })),
+    false
+  );
+  assert.equal(
+    isPartialReadyDistributionItem(
+      makeRo({ status: 'READY_STOCK', current_stage: 'READY_STOCK' }),
+      partial
+    ),
+    false
+  );
+});
+
+test('pemilihan aksi mengikuti jenis item', () => {
+  const partial = makeItem({
+    stock_source: 'GUDANG_SCGA',
+    quantity_ordered: 2,
+    quantity_fulfilled: 1,
+  });
+  assert.equal(isItemActionEligible(makeRo(), partial, 'COMPLETE_REMAINDER'), true);
+  assert.equal(isItemActionEligible(makeRo(), partial, 'CANCEL_REMAINDER'), true);
+  assert.equal(isItemActionEligible(makeRo(), partial, 'CANCEL'), false);
+  assert.equal(isItemActionEligible(makeRo(), makeItem(), 'ALLOCATE'), true);
+});
+
+test('selesaikan sisa menandai item diterima penuh', () => {
+  const next = applyDistributionItemAction(
+    makeItem({ stock_source: 'GUDANG_SCGA', quantity_ordered: 2, quantity_fulfilled: 1 }),
+    'COMPLETE_REMAINDER',
+    'sisa sudah diterima',
+    { actorName: 'Super User', at: '2026-12-21T00:00:00.000Z' }
+  );
+
+  assert.equal(next.quantity_fulfilled, 2);
+  assert.equal(next.received_qty, 2);
+  assert.equal(next.delivery_stage, 'RECEIVED');
+  assert.match(String(next.notes), /Sisa diselesaikan/);
+});
+
+test('batalkan sisa menyesuaikan qty pesanan ke qty yang diterima', () => {
+  const next = applyDistributionItemAction(
+    makeItem({ stock_source: 'GUDANG_SCGA', quantity_ordered: 2, quantity_fulfilled: 1 }),
+    'CANCEL_REMAINDER',
+    'sisa tidak jadi dikirim',
+    { actorName: 'Super User', at: '2026-12-21T00:00:00.000Z' }
+  );
+
+  assert.equal(next.quantity_ordered, 1);
+  assert.equal(next.received_qty, 1);
+  assert.equal(next.cancelled_remainder_qty, 1);
+  assert.equal(next.delivery_stage, 'RECEIVED');
+  assert.match(String(next.notes), /Sisa 1 dibatalkan/);
 });
 
 test('pembatalan menandai item CANCELLED dan menyimpan alasan', () => {

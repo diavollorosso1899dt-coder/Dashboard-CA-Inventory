@@ -6,7 +6,7 @@ import { getRequestOrders, updateRequestOrder } from '@/lib/supabase/server';
 import { canManageDistributionItems } from '@/lib/distribution/reopen-item';
 import {
   applyDistributionItemAction,
-  isStuckDistributionItem,
+  isItemActionEligible,
   normalizeItemActionNote,
   type DistributionItemAction,
 } from '@/lib/distribution/item-actions';
@@ -41,9 +41,16 @@ export async function POST(req: NextRequest) {
     const rawAction = String(body?.action || '').trim().toUpperCase();
     const action = rawAction as DistributionItemAction;
 
-    if (!roId || (!itemId && !itemName) || !['CANCEL', 'ALLOCATE'].includes(action)) {
+    if (
+      !roId ||
+      (!itemId && !itemName) ||
+      !['CANCEL', 'ALLOCATE', 'COMPLETE_REMAINDER', 'CANCEL_REMAINDER'].includes(action)
+    ) {
       return NextResponse.json(
-        { success: false, error: 'RO, item, dan aksi (CANCEL/ALLOCATE) wajib diisi.' },
+        {
+          success: false,
+          error: 'RO, item, dan aksi (CANCEL/ALLOCATE/COMPLETE_REMAINDER/CANCEL_REMAINDER) wajib diisi.',
+        },
         { status: 400 }
       );
     }
@@ -74,12 +81,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!isStuckDistributionItem(ro, item)) {
+    if (!isItemActionEligible(ro, item, action)) {
       return NextResponse.json(
         {
           success: false,
           error:
-            'Item tidak memenuhi syarat: harus ON_PROSES/PR_VENDOR, belum terpenuhi, dan RO sudah final.',
+            'Item tidak memenuhi syarat untuk aksi ini. Periksa sumber stok, qty terpenuhi, dan tahap RO.',
         },
         { status: 409 }
       );
@@ -100,7 +107,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const actionLabel = action === 'CANCEL' ? 'Membatalkan item' : 'Mengalokasikan item dari stok';
+    const actionLabel =
+      action === 'CANCEL'
+        ? 'Membatalkan item'
+        : action === 'ALLOCATE'
+          ? 'Mengalokasikan item dari stok'
+          : action === 'COMPLETE_REMAINDER'
+            ? 'Menyelesaikan sisa item'
+            : 'Membatalkan sisa item';
     try {
       await auditMutation(req, {
         entityType: 'RO',
