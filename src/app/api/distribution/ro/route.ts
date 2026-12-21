@@ -5,6 +5,10 @@ import {
   getRequestOrdersForDistributionCached,
   invalidateHeavyReads,
 } from '@/lib/cache/heavy-reads';
+import {
+  FINAL_DELIVERY_STAGES,
+  validateDeliveryFinalization,
+} from '@/lib/distribution/ro-finalize-guard';
 import { sortOrdersNewestFirst } from '@/lib/utils/ro-sorter';
 import { isRoFinalizedForActiveList, isStaleUnprocessedSheetRo } from '@/lib/distribution/ro-visibility';
 import { auditMutation } from '@/lib/audit/record-change';
@@ -90,6 +94,31 @@ export async function PATCH(req: NextRequest) {
     const targetId = id || patchData?.id || patchData?.ro_number;
 
     const previous = targetId ? await getRoSnapshot(targetId) : null;
+
+    // Pencegahan per item: RO tidak boleh masuk tahap final selama masih ada
+    // item aktif yang belum diterima penuh atau dibatalkan.
+    const proposedStage = String(patchData?.current_stage || '').toUpperCase();
+    const proposedStatus = String(patchData?.status || '').toUpperCase();
+    const wantsFinalDelivery =
+      FINAL_DELIVERY_STAGES.has(proposedStage) || proposedStatus === 'COMPLETED';
+
+    if (wantsFinalDelivery) {
+      const itemsForValidation = Array.isArray(patchData?.items)
+        ? patchData.items
+        : previous?.items || [];
+      const guard = validateDeliveryFinalization(itemsForValidation as any);
+      if (!guard.ok) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: guard.error,
+            pendingItems: guard.pendingItemNames,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const ok = await updateRequestOrder(id, patchData);
 
     if (ok) {

@@ -188,8 +188,39 @@ test('RO eksplisit tidak menutup item PR_VENDOR yang belum dikirim', () => {
   assert.equal(items[0].quantity_fulfilled, 2);
   assert.equal(items[1].quantity_fulfilled, 0);
   assert.equal(items[1].stock_source, 'PR_VENDOR');
+  // Masih ada item yang belum diterima, jadi RO tidak boleh naik ke ASET_SAMPAI.
   assert.equal(updates[0].updates.status, 'CHECKLIST_DONE');
-  assert.equal(updates[0].updates.current_stage, 'ASET_SAMPAI');
+  assert.equal(updates[0].updates.current_stage, 'SURAT_JALAN');
+});
+
+test('item Ready Stock yang tidak tercantum di Surat Jalan tetap pending', () => {
+  const requestOrders = [
+    {
+      id: 'ro-3',
+      ro_number: 'RO-3',
+      branch_name: 'Outlet Sama',
+      status: 'APPROVED',
+      current_stage: 'SURAT_JALAN',
+      items: [
+        { id: 'i-a', item_name: 'Meja', quantity_ordered: 2, quantity_fulfilled: 0, stock_source: 'GUDANG_SCGA' },
+        { id: 'i-b', item_name: 'Kursi', quantity_ordered: 3, quantity_fulfilled: 0, stock_source: 'GUDANG_SCGA' },
+      ],
+    },
+  ];
+
+  const updates = applyConfirmedItemsToRequestOrders(
+    requestOrders,
+    [{ id: 'ti-a', asset_id: 'ro-ro-3-i-a', item_name: 'Meja', quantity: 2, received_quantity: 2 }],
+    'Outlet Sama',
+    { receivedDate: '2026-10-30', receiverName: 'PIC', roNumbers: ['RO-3'] }
+  );
+
+  const items = updates[0].updates.items;
+  assert.equal(items[0].quantity_fulfilled, 2);
+  assert.equal(items[0].delivery_stage, 'RECEIVED');
+  assert.equal(items[1].quantity_fulfilled, 0, 'Kursi tidak boleh otomatis dianggap diterima');
+  assert.equal(items[1].delivery_stage, 'PENDING');
+  assert.equal(updates[0].updates.current_stage, 'SURAT_JALAN');
 });
 
 test('RO stub tanpa item tidak menghasilkan patch kosong saat RO disebut eksplisit', () => {

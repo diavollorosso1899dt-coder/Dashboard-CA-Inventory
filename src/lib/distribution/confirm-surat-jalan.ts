@@ -379,32 +379,9 @@ export function applyConfirmedItemsToRequestOrders(
     }
   }
 
-  // 3. Untuk RO yang disebut eksplisit, tutup item Ready Stock yang belum
-  //    tercantum di Surat Jalan. Item PR_VENDOR / ON_PROSES sengaja dibiarkan
-  //    agar RO tidak dianggap selesai sebelum barangnya benar-benar tiba.
-  if (explicitRoRefs.size > 0) {
-    for (const ro of requestOrders || []) {
-      if (!ro || ro.status === 'REJECTED') continue;
-      // RO tanpa item (mis. stub proyeksi distribusi) tidak punya baris yang
-      // bisa dicocokkan. Jangan buat patch kosong yang bisa menghapus item RO.
-      if (!Array.isArray(ro.items) || ro.items.length === 0) continue;
-      const roIdLower = (ro.id || '').toLowerCase().trim();
-      const roNumLower = (ro.ro_number || '').toLowerCase().trim();
-      if (!explicitRoRefs.has(roNumLower) && !explicitRoRefs.has(roIdLower)) continue;
-
-      const entry = getOrInitRoEntry(ro);
-      entry.items = entry.items.map((ri, idx) => {
-        if (ri.stock_source !== 'GUDANG_SCGA') return ri;
-        if (entry.matchedItemIndices.has(idx)) return ri;
-        const ordered = Math.max(1, Number(ri.quantity_ordered) || 1);
-        return {
-          ...ri,
-          quantity_fulfilled: ordered,
-          received_qty: ri.received_qty ?? ordered,
-        } as ROItem;
-      });
-    }
-  }
+  // 3. Item yang tidak tercantum di Surat Jalan sengaja dibiarkan pending.
+  //    Konfirmasi penerimaan hanya boleh menutup item yang benar-benar ada di
+  //    dokumen, supaya tidak ada item "terpenuhi" padahal belum dikirim.
 
   // 4. Bangun daftar patch per RO tanpa menurunkan tahap yang sudah lebih maju
   const STAGE_RANK: Record<string, number> = {
@@ -435,13 +412,28 @@ export function applyConfirmedItemsToRequestOrders(
 
     const nextStage = allFulfilled
       ? 'SELESAI'
-      : furthestStage(ro.current_stage, 'ASET_SAMPAI') || 'ASET_SAMPAI';
+      : furthestStage(ro.current_stage, 'SURAT_JALAN') || 'SURAT_JALAN';
+
+    // Status per item: hanya item yang benar-benar diterima yang ditandai.
+    const patchedItems = items.map((ri) => {
+      const ordered = Math.max(1, Number(ri.quantity_ordered) || 1);
+      const fulfilled = Math.max(0, Number(ri.quantity_fulfilled) || 0);
+      return {
+        ...ri,
+        delivery_stage:
+          ri.stock_source === 'CANCELLED'
+            ? 'CANCELLED'
+            : fulfilled >= ordered
+              ? 'RECEIVED'
+              : 'PENDING',
+      } as ROItem;
+    });
 
     patches.push({
       id: ro.id,
       ro_number: ro.ro_number,
       updates: {
-        items,
+        items: patchedItems,
         arrival_datetime: meta.receivedDate,
         received_date: meta.receivedDate,
         pic_receiver: meta.receiverName,

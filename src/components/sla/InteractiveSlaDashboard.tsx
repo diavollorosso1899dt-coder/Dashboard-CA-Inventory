@@ -43,6 +43,7 @@ import {
   isStuckDistributionItem,
   type DistributionItemAction,
 } from '@/lib/distribution/item-actions';
+import { resolveItemWorkflowStage } from '@/lib/distribution/item-workflow-stage';
 import { useHiddenBranchVisibility } from '@/lib/distribution/use-hidden-branches';
 import HiddenBranchToggle from '@/components/ui/HiddenBranchToggle';
 
@@ -98,6 +99,8 @@ interface EnrichedSlaItem {
   current_stage: string;
   item_name: string;
   specification?: string;
+  /** Tahap per item: diterima, dikirim, siap kirim, on proses, dll. */
+  workflow_stage?: string;
   quantity_ordered: number;
   quantity_fulfilled: number;
   received_quantity: number;
@@ -665,6 +668,10 @@ export default function InteractiveSlaDashboard({
           candidateKeys,
         });
 
+        const effectiveFulfilled = isTransferredAndReceived
+          ? matched?.item.quantity || orderedQty
+          : it.quantity_fulfilled || 0;
+
         list.push({
           id: it.id || `item-${ro.id}-${idx}`,
           roId: ro.id,
@@ -677,8 +684,17 @@ export default function InteractiveSlaDashboard({
           current_stage: ro.current_stage,
           item_name: it.item_name,
           specification: it.specification,
+          workflow_stage: resolveItemWorkflowStage({
+            stock_source: resolvedStockSource,
+            quantity_ordered: orderedQty,
+            quantity_fulfilled: effectiveFulfilled,
+            received_quantity: receivedQuantity,
+            received_date: receivedDate,
+            shipping_date: shippingDate,
+            transfer_status: transferStatus,
+          }),
           quantity_ordered: orderedQty,
-          quantity_fulfilled: isTransferredAndReceived ? (matched?.item.quantity || orderedQty) : (it.quantity_fulfilled || 0),
+          quantity_fulfilled: effectiveFulfilled,
           received_quantity: receivedQuantity,
           stock_source: resolvedStockSource,
           pr_vendor_name: it.pr_vendor_name,
@@ -2079,7 +2095,7 @@ export default function InteractiveSlaDashboard({
                           {visibleItemColumns.stage !== false && (
                             <td className="py-3 px-3.5 whitespace-nowrap">
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#f0f4f9] dark:bg-[#282a2c] text-[#444746] dark:text-[#c4c7c5] border border-[#e0e2ec] dark:border-[#444746]">
-                                {it.current_stage || it.status}
+                                {it.workflow_stage || it.current_stage || it.status}
                               </span>
                             </td>
                           )}
