@@ -40,7 +40,6 @@ import { buildDistributionQueueKeys, resolveReceivedQuantity } from '@/lib/distr
 import { isTransferReceived, resolveOutletReceivedDate } from '@/lib/distribution/sla-received-date';
 import { isRoDistributionFinalized } from '@/lib/distribution/ro-visibility';
 import {
-  isPartialReadyDistributionItem,
   isStuckDistributionItem,
   type DistributionItemAction,
 } from '@/lib/distribution/item-actions';
@@ -102,6 +101,10 @@ interface EnrichedSlaItem {
   specification?: string;
   /** Tahap per item: diterima, dikirim, siap kirim, on proses, dll. */
   workflow_stage?: string;
+  /** Qty terpenuhi asli dari RO, sebelum disesuaikan data transfer. */
+  raw_quantity_fulfilled?: number;
+  /** True bila Ready Stock baru terpenuhi sebagian menurut data RO. */
+  is_partial_ready_item?: boolean;
   quantity_ordered: number;
   quantity_fulfilled: number;
   received_quantity: number;
@@ -350,10 +353,8 @@ export default function InteractiveSlaDashboard({
 
   const isPartialSlaItem = (it: EnrichedSlaItem) =>
     isSuperUser &&
-    isPartialReadyDistributionItem(
-      { status: it.status, current_stage: it.current_stage },
-      it
-    );
+    Boolean(it.is_partial_ready_item) &&
+    isRoDistributionFinalized({ status: it.status, current_stage: it.current_stage });
 
   const isActionNoteRequired = (action: DistributionItemAction) =>
     action === 'CANCEL' || action === 'CANCEL_REMAINDER';
@@ -415,8 +416,17 @@ export default function InteractiveSlaDashboard({
     ? Math.max(
         0,
         (Number(itemActionTarget.item.quantity_ordered) || 1) -
-          (Number(itemActionTarget.item.quantity_fulfilled) || 0)
+          (Number(
+            itemActionTarget.item.raw_quantity_fulfilled ??
+              itemActionTarget.item.quantity_fulfilled
+          ) || 0)
       )
+    : 0;
+  const itemActionReceivedQty = itemActionTarget
+    ? Number(
+        itemActionTarget.item.raw_quantity_fulfilled ??
+          itemActionTarget.item.quantity_fulfilled
+      ) || 0
     : 0;
 
   // Item yang dibatalkan per item tidak ditampilkan/dihitung di detail RO.
@@ -700,6 +710,11 @@ export default function InteractiveSlaDashboard({
         const effectiveFulfilled = isTransferredAndReceived
           ? matched?.item.quantity || orderedQty
           : it.quantity_fulfilled || 0;
+        const rawFulfilled = Math.max(0, Number(it.quantity_fulfilled) || 0);
+        const isPartialReadyItem =
+          it.stock_source === 'GUDANG_SCGA' &&
+          rawFulfilled > 0 &&
+          rawFulfilled < orderedQty;
 
         list.push({
           id: it.id || `item-${ro.id}-${idx}`,
@@ -722,6 +737,8 @@ export default function InteractiveSlaDashboard({
             shipping_date: shippingDate,
             transfer_status: transferStatus,
           }),
+          raw_quantity_fulfilled: rawFulfilled,
+          is_partial_ready_item: isPartialReadyItem,
           quantity_ordered: orderedQty,
           quantity_fulfilled: effectiveFulfilled,
           received_quantity: receivedQuantity,
@@ -2746,7 +2763,7 @@ export default function InteractiveSlaDashboard({
                       Batalkan Sisa
                     </div>
                     <p className="text-[11px] text-[#747775] dark:text-[#8e918f] mt-1">
-                      Qty pesanan disesuaikan menjadi {itemActionTarget.item.quantity_fulfilled || 0} unit yang sudah diterima;
+                      Qty pesanan disesuaikan menjadi {itemActionReceivedQty} unit yang sudah diterima;
                       sisa {itemActionRemainingQty} dicatat batal.
                     </p>
                   </button>
