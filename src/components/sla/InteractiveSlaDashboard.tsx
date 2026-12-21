@@ -37,6 +37,7 @@ import MultiSelectFilter, { MultiSelectOption } from '@/components/sla/MultiSele
 import { SortableHeader, useTableSort } from '@/components/ui/SortableHeader';
 import { buildDistributionQueueKeys, resolveReceivedQuantity } from '@/lib/distribution/received-qty';
 import { isTransferReceived, resolveOutletReceivedDate } from '@/lib/distribution/sla-received-date';
+import { isRoDistributionFinalized } from '@/lib/distribution/ro-visibility';
 import { useHiddenBranchVisibility } from '@/lib/distribution/use-hidden-branches';
 import HiddenBranchToggle from '@/components/ui/HiddenBranchToggle';
 
@@ -277,7 +278,8 @@ export default function InteractiveSlaDashboard({
   const isReopenableSlaItem = (it: EnrichedSlaItem) =>
     it.stock_source === 'GUDANG_SCGA' &&
     !it.shipping_date &&
-    (Number(it.quantity_fulfilled) || 0) >= (Number(it.quantity_ordered) || 1);
+    (Number(it.quantity_fulfilled) || 0) >= (Number(it.quantity_ordered) || 1) &&
+    isRoDistributionFinalized({ status: it.status, current_stage: it.current_stage });
 
   const handleReopenItem = async (it: EnrichedSlaItem) => {
     if (!isReopenableSlaItem(it)) return;

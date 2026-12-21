@@ -3,6 +3,7 @@ import {
   isReadyAssetTransferred,
   type TransferQueueDocLike,
 } from './transfer-queue-filter.ts';
+import { isRoDistributionFinalized } from './ro-visibility.ts';
 
 /**
  * Item Ready Stock yang sudah ditandai terpenuhi tetapi belum pernah punya
@@ -44,6 +45,12 @@ export function isReopenableItemShape(ro: ReopenRoLike, item: ReopenItemLike): b
     return false;
   }
   if (item.stock_source !== 'GUDANG_SCGA') return false;
+
+  // Hanya RO yang sudah final yang perlu dikembalikan; RO yang masih berjalan
+  // sudah otomatis tampil di antrean distribusi.
+  if (!isRoDistributionFinalized({ status: ro.status, current_stage: ro.current_stage })) {
+    return false;
+  }
 
   const ordered = Math.max(1, Number(item.quantity_ordered) || 1);
   const fulfilled = Math.max(0, Number(item.quantity_fulfilled) || 0);

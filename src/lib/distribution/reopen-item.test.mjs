@@ -57,6 +57,16 @@ test('item parsial, bukan Ready Stock, atau RO batal tidak bisa dikembalikan', (
   );
 });
 
+test('RO yang masih berjalan tidak perlu dikembalikan karena sudah di antrean', () => {
+  assert.equal(
+    isReopenableItemShape(
+      makeRo({ status: 'READY_STOCK', current_stage: 'READY_STOCK' }),
+      makeItem()
+    ),
+    false
+  );
+});
+
 test('item yang sudah punya transfer dengan asset_id sama tidak bisa dikembalikan', () => {
   const ro = makeRo();
   const item = makeItem();
