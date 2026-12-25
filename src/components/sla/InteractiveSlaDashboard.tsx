@@ -151,7 +151,9 @@ function isItemCancelled(it: Pick<EnrichedSlaItem, 'stock_source' | 'parentRo'>)
  */
 function isItemClosedForFollowUp(it: EnrichedSlaItem): boolean {
   if (isItemCancelled(it)) return true;
-  if (it.isFulfilled) return true;
+  // Hanya dianggap selesai bila benar-benar diterima (kategori COMPLETED),
+  // bukan sekadar qty terpenuhi tanpa Surat Jalan.
+  if (it.slaCategory === 'COMPLETED') return true;
   if (it.received_quantity >= it.quantity_ordered) return true;
   if (it.transfer_status === 'RECEIVED') return true;
   return false;
@@ -643,13 +645,14 @@ export default function InteractiveSlaDashboard({
 
         const isTransferredAndReceived = isTransferReceived(matched);
         const isFulfilled = (it.quantity_fulfilled || 0) >= (it.quantity_ordered || 1) || isTransferredAndReceived;
+        const isDelivered = isTransferredAndReceived;
         
         let itemSlaCategory = ro.slaCategory;
         let itemSlaLabel = ro.slaLabel;
         let itemDiffDays = ro.diffDays;
         let isLateCompletion = false;
 
-        if (isTransferredAndReceived || isFulfilled) {
+        if (isDelivered) {
           // Acuan SLA = target permintaan. Item baru dihitung terlambat bila
           // tanggal diterima di outlet melewati target, bukan tanggal kirim SJ.
           const targetTime = toSortTime(ro.target_delivery_date);
@@ -681,9 +684,42 @@ export default function InteractiveSlaDashboard({
               itemSlaLabel = 'Diterima di Outlet';
             }
           }
-        } else if (ro.slaCategory === 'COMPLETED' && !isFulfilled) {
-          itemSlaCategory = 'CRITICAL';
-          itemSlaLabel = 'Belum Lengkap';
+        } else if (ro.slaCategory === 'COMPLETED') {
+          // RO sudah final tetapi item ini belum punya bukti serah terima.
+          // Jangan tampilkan "Diterima di Outlet"; hitung SLA sebagai pending.
+          const targetTime = toSortTime(ro.target_delivery_date);
+          const requestTime = toSortTime(ro.request_date);
+          const DAY_MS = 24 * 60 * 60 * 1000;
+          if (targetTime !== null) {
+            const diffTarget = Math.ceil((today.getTime() - targetTime) / DAY_MS);
+            itemDiffDays = diffTarget;
+            if (diffTarget > 0) {
+              itemSlaCategory = 'OVERDUE';
+              itemSlaLabel = `Belum Dikirim — Terlambat ${diffTarget} Hari`;
+            } else if (Math.abs(diffTarget) <= 3) {
+              itemSlaCategory = 'CRITICAL';
+              itemSlaLabel = `Belum Dikirim — Kritis (Sisa ${Math.abs(diffTarget)} Hari)`;
+            } else {
+              itemSlaCategory = 'ON_TIME';
+              itemSlaLabel = `Belum Dikirim — Aman (Sisa ${Math.abs(diffTarget)} Hari)`;
+            }
+          } else if (requestTime !== null) {
+            const daysPassed = Math.round((today.getTime() - requestTime) / DAY_MS);
+            itemDiffDays = daysPassed - 14;
+            if (daysPassed > 14) {
+              itemSlaCategory = 'OVERDUE';
+              itemSlaLabel = `Belum Dikirim — Lewat 14 Hari (+${daysPassed - 14}h)`;
+            } else if (daysPassed >= 11) {
+              itemSlaCategory = 'CRITICAL';
+              itemSlaLabel = 'Belum Dikirim — Mendekati 14 Hari';
+            } else {
+              itemSlaCategory = 'ON_TIME';
+              itemSlaLabel = `Belum Dikirim — Berjalan (${daysPassed}/14 Hari)`;
+            }
+          } else {
+            itemSlaCategory = 'ON_TIME';
+            itemSlaLabel = 'Belum Dikirim';
+          }
         }
 
         const orderedQty = it.quantity_ordered || 1;
