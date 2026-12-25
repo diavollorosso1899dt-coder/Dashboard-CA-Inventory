@@ -21,11 +21,12 @@ export function resolveItemWorkflowStage(input: ItemWorkflowStageInput): string 
 
   const ordered = Math.max(1, Number(input.quantity_ordered) || 1);
   const fulfilled = Math.max(0, Number(input.quantity_fulfilled) || 0);
-  const received = Math.max(0, Number(input.received_quantity) || 0);
 
+  // Hanya bukti serah terima nyata (tanggal terima atau status transfer
+  // RECEIVED) yang dianggap diterima outlet. received_quantity bisa berasal
+  // dari qty terpenuhi stok, jadi tidak cukup sebagai bukti.
   if (
     input.received_date ||
-    received >= ordered ||
     String(input.transfer_status || '').toUpperCase() === 'RECEIVED'
   ) {
     return 'DITERIMA OUTLET';

@@ -69,6 +69,18 @@ test('item Ready Stock yang belum terpenuhi menampilkan BELUM KIRIM', () => {
   );
 });
 
+test('received_quantity tanpa bukti transfer tidak dianggap diterima outlet', () => {
+  assert.equal(
+    resolveItemWorkflowStage({
+      stock_source: 'GUDANG_SCGA',
+      quantity_ordered: 1,
+      quantity_fulfilled: 1,
+      received_quantity: 1,
+    }),
+    'SIAP KIRIM'
+  );
+});
+
 test('item CANCELLED menampilkan DIBATALKAN', () => {
   assert.equal(
     resolveItemWorkflowStage({
